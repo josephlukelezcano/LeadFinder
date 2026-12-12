@@ -93,7 +93,7 @@ Note: `src/worker/routes/**` and `src/worker/lib/**` are allowed so agents can b
 | Nominatim: 1 request/second for the whole app | Strict, global. Cache first; then serialize through one Durable Object (SQLite-backed Durable Objects are on the Free plan). If we skip the DO, keep traffic tiny and accept approximate limits |
 | Overpass: polite use, ~10k requests/day guideline on public instances | Cache by rounded area + category; 1 query per search; backoff on 429; endpoint fallback list |
 | PSI: daily and per-100-second quota | One check in flight per user; cache results 7-30 days |
-| Claude API spend | Per-day cap on agent turns and a `max_tokens` per request; step limit per turn (e.g. 20 tool calls); set a spend limit in the Claude Console |
+| Claude API spend | 50 agent chat turns per day in total (`public.agent_turns_left_today()`), a `max_tokens` per request; step limit per turn (e.g. 20 tool calls); set a spend limit in the Claude Console |
 | Worker Free plan: 100,000 requests/day | Static assets don't count; require login for API routes; cache |
 
 Return `429` with `Retry-After` and a friendly message.

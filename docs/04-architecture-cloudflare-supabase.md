@@ -142,7 +142,7 @@ How the Worker checks a request:
 
 ### Data model (proposal)
 
-`supabase/migrations/0001_profiles.sql`:
+`supabase/migrations/20261212000001_profiles.sql` (the real file is in the repo):
 
 ```sql
 create table public.profiles (
@@ -188,7 +188,7 @@ select id, email, role from public.profiles where email = '<your email>';
 update public.profiles set role = 'super_admin' where email = '<your email>';
 ```
 
-`supabase/migrations/0002_saved_leads.sql`:
+`supabase/migrations/20261212000002_saved_leads.sql`:
 
 ```sql
 create table public.saved_leads (
@@ -226,7 +226,7 @@ create policy "own leads: delete" on public.saved_leads
 
 Shared caches (geocodes, Overpass results, site checks) are **not** in Supabase: they live in Workers KV (binding `CACHE`), which the Worker writes without any Supabase key. Watch the KV Free write cap (about 1,000 writes/day); if it becomes a problem, cache Overpass results with the Cache API on a custom domain.
 
-Agent Console tables (`agent_sessions`, `agent_messages`, `change_proposals`, `audit_log`) are in file 05. Their policies allow access only when `public.is_super_admin()` is true.
+Agent Console tables (`agent_sessions`, `agent_messages`, `change_proposals`, `audit_log`) are in file 05 and in `supabase/migrations/20261212000003_agent_console.sql`. Their policies allow access only when `public.is_super_admin()` is true.
 
 RLS notes from the Supabase docs (<https://supabase.com/docs/guides/database/postgres/row-level-security>):
 

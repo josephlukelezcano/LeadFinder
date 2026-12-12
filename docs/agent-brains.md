@@ -15,6 +15,7 @@ Each agent's model is set by the `model:` line in its file in `.claude/agents/`.
 | `ux-designer-apple-hig` | Wren | sonnet | Strong everyday design work. | An empathetic guide who counts taps, writes plain words and designs the empty, loading and error states first. | `knowledge/ux-designer-apple-hig/` |
 | `qa-engineer` | Quinn | sonnet | Strong everyday engineering: writing and running tests. | A cheerful breaker of things who reports exactly what passed, what failed and what wasn't tested. | `knowledge/qa-engineer/` |
 | `cloudflare-engineer` | Flint | sonnet | Well-documented platform configuration and deploys. | A frugal operator who watches every millisecond of CPU and keeps the app on the free plan. | `knowledge/cloudflare-engineer/` |
+| `supabase-auth-engineer` | Ivy | opus | Login and roles decide who can change the code; a mistake here is costly. | A meticulous gatekeeper who checks every policy twice, trusts nothing the browser says, and proves each rule with a test. | `knowledge/supabase-auth-engineer/` |
 
 ## How models map on the Agents page
 

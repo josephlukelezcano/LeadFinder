@@ -31,6 +31,7 @@ Constraints: hosted on **Cloudflare Workers** (one Worker serves the static app 
 | 7 | [07-limits-and-long-jobs.md](07-limits-and-long-jobs.md) | Cloudflare Free plan limits and how slow PageSpeed calls and long agent jobs fit inside them |
 | 8 | [08-testing-and-accessibility.md](08-testing-and-accessibility.md) | Test strategy (unit, Worker, end-to-end, RLS, security) and accessibility targets |
 | - | [decisions.md](decisions.md) | Answers to the open questions |
+| - | [build-plan.md](build-plan.md) | Build order and status |
 | - | [expert-roster.md](expert-roster.md) | The agent team and the skills they share |
 | - | [sources.md](sources.md) | Every source used, grouped by topic |
 
