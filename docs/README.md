@@ -30,6 +30,8 @@ Constraints: hosted on **Cloudflare Workers** (one Worker serves the static app 
 | 6 | [06-security.md](06-security.md) | Super admin, fine-grained GitHub token, path allow-list, secrets, rate limits, usage-policy compliance, threat list |
 | 7 | [07-limits-and-long-jobs.md](07-limits-and-long-jobs.md) | Cloudflare Free plan limits and how slow PageSpeed calls and long agent jobs fit inside them |
 | 8 | [08-testing-and-accessibility.md](08-testing-and-accessibility.md) | Test strategy (unit, Worker, end-to-end, RLS, security) and accessibility targets |
+| - | [decisions.md](decisions.md) | Answers to the open questions |
+| - | [expert-roster.md](expert-roster.md) | The agent team and the skills they share |
 | - | [sources.md](sources.md) | Every source used, grouped by topic |
 
 ## Decisions already made (by the project owner)
@@ -44,7 +46,7 @@ Constraints: hosted on **Cloudflare Workers** (one Worker serves the static app 
 
 ## Open questions for the project owner
 
-These come out of the research. Each topic file explains the trade-off.
+Answered in [decisions.md](decisions.md). Each topic file explains the trade-off.
 
 1. **Overpass endpoint.** The main public Overpass instance (overpass-api.de) says that apps for people who are not OpenStreetMap mappers are strongly discouraged there, and that commercial apps are against its policy. Lead Finder should use another instance (see file 01). Which one, and do we contact its operator?
 2. **Nominatim's "usage in LLMs" clause.** The Nominatim policy has a section aimed at code written by LLMs. It asks the developer to make a deliberate, informed decision to use the public server, and it bars offering it as a generic geocoder in no-code or vibe-coding platforms. Lead Finder is a single app, not a platform, but the owner should read the policy and confirm the choice (see file 01).
