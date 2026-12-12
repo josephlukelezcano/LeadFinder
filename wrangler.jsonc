@@ -1,0 +1,32 @@
+// Lead Finder: one Worker serves the app (dist/) and the /api routes.
+// Secrets (set with `npx wrangler secret put NAME`, never here):
+//   ANTHROPIC_API_KEY, GITHUB_TOKEN, PAGESPEED_API_KEY
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "leadfinder",
+  "main": "src/worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "npm run build" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "SUPABASE_URL": "https://iecnlveopsnifcnxddxn.supabase.co",
+    // Supabase dashboard > Project Settings > API Keys > Publishable key (safe for the browser).
+    "SUPABASE_PUBLISHABLE_KEY": "REPLACE_WITH_sb_publishable_KEY",
+    "OVERPASS_ENDPOINTS": "https://overpass.private.coffee/api/interpreter,https://maps.vk.com/osm/tools/overpass/api/interpreter",
+    "NOMINATIM_ENDPOINT": "https://nominatim.openstreetmap.org",
+    "CONTACT": "https://github.com/josephlukelezcano/LeadFinder",
+    "GITHUB_REPO": "josephlukelezcano/LeadFinder",
+    "GITHUB_BRANCH": "main"
+    // Optional: CLAUDE_MODEL_OPUS / CLAUDE_MODEL_SONNET / CLAUDE_MODEL_HAIKU to pin model IDs.
+    // If unset, the Worker picks the newest matching model from the Models API.
+  },
+  "durable_objects": { "bindings": [{ "name": "GATE", "class_name": "Gate" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gate"] }],
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lead Finder</title>
+  <meta name="description" content="Find local businesses that need a website.">
+  <meta name="theme-color" content="#0a84ff">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Lead Finder">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+  <header class="glass">
+    <a href="#/" class="brand">Lead Finder</a>
+    <nav aria-label="Main">
+      <a href="#/">Search</a>
+      <a href="#/saved">Saved</a>
+      <a href="#/agents" id="nav-agents" hidden>Agents</a>
+      <a href="#/how">How it works</a>
+      <a href="#/logout" id="nav-logout" hidden>Log out</a>
+    </nav>
+  </header>
+  <main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
+  <p id="status" role="status" aria-live="polite"></p>
+  <footer class="muted small">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></footer>
+</body>
+</html>
