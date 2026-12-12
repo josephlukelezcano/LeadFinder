@@ -1,0 +1,22 @@
+// Example config (not deployed yet). Real values go in the dashboard or vars; secrets via `wrangler secret put`.
+{
+  "name": "leadfinder",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "SUPABASE_URL": "https://<project-ref>.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_...",
+    "OVERPASS_ENDPOINTS": "https://overpass.private.coffee/api/interpreter,https://maps.vk.com/osm/tools/overpass/api/interpreter",
+    "NOMINATIM_ENDPOINT": "https://nominatim.openstreetmap.org",
+    "GITHUB_REPO": "josephlukelezcano/LeadFinder",
+    "GITHUB_BRANCH": "main"
+  },
+  "kv_namespaces": [{ "binding": "CACHE", "id": "<kv namespace id>" }]
+  // Secrets (not here): ANTHROPIC_API_KEY, GITHUB_TOKEN, PAGESPEED_API_KEY
+}

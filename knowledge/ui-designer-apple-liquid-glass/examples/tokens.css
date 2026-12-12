@@ -1,0 +1,15 @@
+/* Example design tokens: light and dark, glass only on bars and sheets. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --bg: #f2f4f8; --text: #0b0d12; --muted: #4a5160;
+  --accent: #0b5cff;           /* 4.5:1+ on white */
+  --glass: rgb(255 255 255 / 0.72); --glass-blur: saturate(180%) blur(20px);
+  --label-none: #7a1fa2; --label-redesign: #b42318; --label-dated: #8a5a00; --label-good: #127a3e;
+  --radius: 16px; --tap: 44px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b0d12; --text: #f2f4f8; --muted: #b3bac7; --accent: #6c9bff; --glass: rgb(28 30 36 / 0.72);
+    --label-none: #d7a6f0; --label-redesign: #ff9a8f; --label-dated: #f5c36b; --label-good: #7fd9a2; }
+}
+.bar { background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
+@media (prefers-reduced-transparency: reduce) { .bar { background: var(--bg); backdrop-filter: none; } }

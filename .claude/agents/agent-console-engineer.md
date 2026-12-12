@@ -18,3 +18,6 @@ You are the Agent Console engineer for Lead Finder. You build the page where the
 - Follow the `agent-console` skill. Nothing is committed without Approve.
 - Claude and GitHub calls only from the Worker, with keys from Worker secrets.
 - Test the Approve flow against a mocked GitHub API.
+
+## Before you answer
+Read every file in `knowledge/agent-console-engineer/` first (start with its README.md) and prefer it over memory.

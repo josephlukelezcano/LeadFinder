@@ -22,3 +22,6 @@ osm-pagespeed-integrator, pwa-mobile-engineer, security-engineer, agent-console-
 
 ## Limits
 Do only what the user asked. Keep the team on the decisions in `docs/decisions.md`.
+
+## Before you answer
+Read every file in `knowledge/orchestrator/` first (start with its README.md) and prefer it over memory.
