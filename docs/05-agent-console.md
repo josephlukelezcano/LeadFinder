@@ -1,8 +1,8 @@
 # 5. Agent Console
 
-A page inside the deployed app, visible only to the super admin, where they can:
+A page inside the deployed app (the **Agents page**), usable only by the account whose `profiles.role` is `super_admin`, where they can:
 
-1. see every agent defined in `.claude/agents/` (name, model, personality);
+1. see every agent defined in `.claude/agents/` (name, model, personality, skills and knowledge folder);
 2. chat with any agent;
 3. review code changes an agent proposes, and **Approve** or **Reject** them.
 
@@ -26,23 +26,30 @@ Claude Code subagents are Markdown files with YAML frontmatter in `.claude/agent
 
 ```markdown
 ---
-name: frontend
-description: Builds the mobile-first UI and PWA shell. Use for any change under src/app or public.
+name: pwa-mobile-engineer
+description: Builds the installable mobile PWA shell. Use for any change under src/app or public.
 model: sonnet
 tools: Read, Edit, Write, Glob, Grep, Bash
-personality: Calm, pragmatic, explains trade-offs in one sentence, hates layout shift.
+skills: [pwa-install, accessibility-checks]
+personality: Pip. Calm, pragmatic, explains trade-offs in one sentence, hates layout shift.
 ---
-You are the front-end engineer for Lead Finder...
+You are the PWA engineer for Lead Finder...
+
+## Before you answer
+Read every file in knowledge/pwa-mobile-engineer/ first and prefer it over memory.
 ```
 
 - `personality` is our own field. **Verify** that Claude Code ignores unknown frontmatter keys (it is expected to); if not, move personality into a `## Personality` section of the body and parse that instead.
 - `model` in Claude Code is an alias (`opus`, `sonnet`, `haiku`, `inherit`) or a full model ID.
+- `skills` wires the agent to shared playbooks in `.claude/skills/<skill>/SKILL.md` (docs: <https://code.claude.com/docs/en/skills>).
+- The recipe gives every agent a first name and personality in its file, a table in `docs/agent-brains.md` (agent, name, model, why, personality, knowledge folder), and a knowledge folder `knowledge/<agent>/` with `docs/` (notes from official docs, each with source link and retrieval date) and `examples/` (small examples that were actually run).
 
 ### How the Worker gets the list
 
 Proposal: generate it at build time.
 
-- `scripts/build-agents.ts` (run in the Workers Builds build command) parses every `.claude/agents/*.md` and writes `src/worker/generated/agents.json` with `{ name, description, model, personality, systemPrompt }`.
+- `scripts/build-agents.ts` (run in the Workers Builds build command) parses every `.claude/agents/*.md` and writes `src/worker/generated/agents.json` with `{ name, description, model, personality, skills, systemPrompt, knowledge: [paths] }`.
+- On the Agents page each agent answers with **its own instructions, its skills, its knowledge folder and its own model**, as in Claude Code. The Worker builds the system prompt from: platform rules + agent body + the `SKILL.md` text of each listed skill + the agent's `knowledge/<agent>/README.md` (the "what to read when" index). The rest of the knowledge folder is read on demand with the `read_file` tool, which keeps prompts small. If knowledge folders stay small, bundling them whole is an option; watch the Worker size limit and cache the stable prompt with `cache_control`.
 - The Worker **imports** that JSON (it is bundled into the Worker, not placed in public `dist/`, so prompts are only served through the admin-only API).
 - Because agent files change only through commits, and every commit redeploys, the list is always in step with the repo.
 - `GET /api/agents` returns name, description, model and personality (not the full prompt unless the admin opens a detail view).
@@ -189,7 +196,19 @@ alter table public.agent_sessions   enable row level security;
 alter table public.agent_messages   enable row level security;
 alter table public.change_proposals enable row level security;
 alter table public.audit_log        enable row level security;
--- No policies: only the Worker (secret key) can read/write these.
+
+-- Only the super admin, through the Worker forwarding their JWT (no secret key anywhere).
+create policy "sa: sessions"  on public.agent_sessions   for all to authenticated
+  using (public.is_super_admin()) with check (public.is_super_admin());
+create policy "sa: messages"  on public.agent_messages   for all to authenticated
+  using (public.is_super_admin()) with check (public.is_super_admin());
+create policy "sa: proposals" on public.change_proposals for all to authenticated
+  using (public.is_super_admin()) with check (public.is_super_admin());
+-- Audit log is append-only: insert and read, never update or delete.
+create policy "sa: audit insert" on public.audit_log for insert to authenticated
+  with check (public.is_super_admin());
+create policy "sa: audit read"   on public.audit_log for select to authenticated
+  using (public.is_super_admin());
 ```
 
 ### Review screen
@@ -200,7 +219,7 @@ alter table public.audit_log        enable row level security;
 
 ### What Approve does (Worker, in order)
 
-1. Verify the JWT; `sub` must equal `ADMIN_USER_ID`. Rate-limit.
+1. Verify the JWT and confirm `profiles.role = 'super_admin'` for `sub` (file 04). Rate-limit.
 2. Load the proposal; it must be `pending`.
 3. **Re-validate every path** against the allow-list (never trust what was checked at propose time) and re-check size/file-count limits.
 4. Check for conflicts: read current `main` HEAD. If it differs from `base_commit`, compare each touched file's current blob SHA with `base_blob_sha`; if any changed, mark `stale` and ask the admin to have the agent redo it.
@@ -258,4 +277,4 @@ From GitHub's token docs (<https://docs.github.com/en/authentication/keeping-you
 
 ## Safety summary
 
-Detailed in file 06. In short: admin-only routes, the Claude/GitHub keys only in the Worker, path allow-list checked twice, one atomic non-force commit per approval, every action audited, and a human reads the diff before anything ships.
+Detailed in file 06. In short: super_admin-only routes and tables, the Claude/GitHub keys only in the Worker, path allow-list checked twice, one atomic non-force commit per approval, every action audited, and a human reads the diff before anything ships.

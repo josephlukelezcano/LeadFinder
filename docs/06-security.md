@@ -6,8 +6,8 @@ The riskiest part of Lead Finder is that the deployed app can change its own cod
 
 | Threat | Main controls |
 |---|---|
-| Someone other than the owner uses the Agent Console | Supabase login, sign-ups off, admin check on `sub` in the Worker for every admin route |
-| Stolen Claude / GitHub / PageSpeed / Supabase secret key | Secrets only in Worker secrets; never in the repo, the browser, logs or tool results |
+| Someone other than the owner uses the Agent Console | Supabase login; every new account is a plain `user`; `super_admin` role (one account, set by hand in SQL) checked in the Worker on every admin route **and** in RLS on every agent table |
+| Stolen Claude / GitHub / PageSpeed key | Secrets only in Worker secrets; never in the repo, the browser, logs or tool results |
 | An agent (or a prompt injection in repo content) ships harmful code | Human Approve on a full diff; path allow-list checked at propose and approve time; no force-push; audit log |
 | Agent edits its own guardrails | Security code, config, CI and agent definitions are outside the allow-list |
 | Compromised GitHub token used beyond this repo | Fine-grained token, one repository, Contents only, with expiry |
@@ -18,16 +18,20 @@ The riskiest part of Lead Finder is that the deployed app can change its own cod
 
 ## 1. Authentication and the super admin
 
-- Supabase email/password login. **Public sign-ups disabled.** The admin account is created by hand; strong unique password; enable MFA in Supabase if available for the project.
-- The Worker verifies the JWT itself (JWKS, `exp`, `iss`, `aud`), see file 04.
-- Admin = `sub === env.ADMIN_USER_ID`. One constant, checked in **one** middleware used by every `/api/agents/*` and `/api/proposals/*` route. Default deny: a route is admin-only unless explicitly marked otherwise.
+- Supabase Auth with email/password and Continue with Google. **Anyone can register**, and every new account gets `role = 'user'`.
+- `profiles.role` can't be changed through the API by anyone (no update policy). A unique partial index allows at most one `super_admin`. The owner promotes their own account once with `supabase/manual/promote-super-admin.sql` in the SQL editor.
+- The Worker verifies the JWT itself (JWKS, `exp`, `iss`, `aud`), then reads the caller's role with their own JWT (file 04). This happens in **one** middleware used by every `/api/agents/*` and `/api/proposals/*` route. Default deny: a route is admin-only unless explicitly marked otherwise.
+- Defence in depth: even if a Worker route forgot the check, RLS on the agent tables (`is_super_admin()`) still blocks other users.
+- Super admin account: strong unique password, MFA if available. The Google client secret lives only in Supabase's Google provider settings, never in code, prompts or GitHub.
+- Abuse of open sign-up: email confirmation on, per-user rate limits on search and Check site, CAPTCHA (Supabase supports one on sign-up) if bots show up.
 - The admin UI is hidden for non-admins, but hiding is cosmetic; the Worker check is what matters.
 - Proposal: for **Approve**, require a recent sign-in (e.g. JWT `iat` or `auth_time` within the last 15 minutes, otherwise ask for the password again). This blunts a stolen-session attack on the most dangerous action.
 
 ## 2. Secrets: none in the browser
 
-- Worker secrets: `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `PAGESPEED_API_KEY`, `SUPABASE_SECRET_KEY`.
-- Public by design (safe in the browser): Supabase URL and publishable/anon key (RLS protects data), the user's own JWT.
+- Worker secrets: `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `PAGESPEED_API_KEY`. The Supabase secret key is not used anywhere (the Worker forwards the user's JWT).
+- Public by design (safe in the browser): Supabase URL and publishable key (RLS protects data), the user's own JWT.
+- Claude key: create it in a separate Claude Console workspace with a low spend limit, so a leak or a runaway loop has a ceiling.
 - `.dev.vars`, `.env*` in `.gitignore`. Add a secret scanner in CI or a pre-commit hook (e.g. gitleaks) so a key pasted into a file is caught.
 - Never log request headers, tokens or full upstream responses. Never include secrets in tool results sent to Claude, in SSE events, or in error messages.
 - Turn on GitHub secret scanning / push protection for the repository if available.
@@ -64,7 +68,7 @@ export const DENY = [               // checked first; wins over ALLOW
   "src/worker/index.ts",            // router & middleware order
   "src/worker/lib/github.ts",       // the commit code itself
   "wrangler.*", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
-  ".github/**", ".claude/**", "supabase/**", "scripts/**",
+  ".github/**", ".claude/**", "knowledge/**", "supabase/**", "scripts/**",
   ".dev.vars", ".env*", "**/*.pem", "**/*.key",
 ];
 ```

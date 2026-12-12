@@ -36,9 +36,9 @@ Constraints: hosted on **Cloudflare Workers** (one Worker serves the static app 
 
 - Cloudflare Workers, not another host. Static assets and API in one Worker.
 - Supabase for authentication (email and password) and Postgres.
-- One super admin is the only user who can use the Agent Console.
+- Supabase login with email and password and Continue with Google. Anyone can register; one account with `profiles.role = 'super_admin'` is the only one that can use the Agent Console.
 - Claude API is called only from the Worker. The key is a Worker secret.
-- Commits only after a human clicks Approve. The GitHub token is fine-grained and limited to this one repository.
+- Commits only after a human clicks Approve, straight to `main`. The GitHub token is fine-grained and limited to this one repository.
 - Agents may change only paths on an allow-list.
 - No paid APIs.
 
@@ -48,12 +48,20 @@ These come out of the research. Each topic file explains the trade-off.
 
 1. **Overpass endpoint.** The main public Overpass instance (overpass-api.de) says that apps for people who are not OpenStreetMap mappers are strongly discouraged there, and that commercial apps are against its policy. Lead Finder should use another instance (see file 01). Which one, and do we contact its operator?
 2. **Nominatim's "usage in LLMs" clause.** The Nominatim policy has a section aimed at code written by LLMs. It asks the developer to make a deliberate, informed decision to use the public server, and it bars offering it as a generic geocoder in no-code or vibe-coding platforms. Lead Finder is a single app, not a platform, but the owner should read the policy and confirm the choice (see file 01).
-3. **Who can sign in?** "One super admin" is settled for the Agent Console. Is the lead finder itself for the admin only, or for other invited users too? The schema in file 04 supports both. Public sign-up should stay off either way.
+3. **Does lead search need an account?** Sign-up is open. Proposal: search and Check site require sign-in (to protect free quotas); info pages need none.
 4. **Cloudflare Free plan CPU (10 ms per request).** Parsing a full PageSpeed response or a long streamed agent turn may approach that limit. File 07 lists ways to stay under it. If measurement shows it is not enough, Workers Paid ($5/month) is a hosting plan, not a paid API, but it is a cost, so the owner decides.
 
-## Note on the linked artifact
+## How this fits the guide
 
-The request linked a claude.ai artifact (`LfL5jrYCVci8WDbLwCWhWX`). It could not be opened from this session (not found or not shared with this account), so these docs are based on the written request and the official documentation. If that artifact holds decisions that differ from these docs, the artifact wins; please share it and the docs will be updated.
+This repo follows the guide "Build any web or mobile app with your own AI agent team" (worked example: Beach Day on Netlify). These docs are its step 5 (research). Lead Finder swaps Netlify for Cloudflare:
+
+| Guide (Netlify) | Lead Finder (Cloudflare) |
+|---|---|
+| Netlify Functions | `/api/*` routes in the same Worker |
+| Netlify environment variables | Worker vars and secrets |
+| Redeploy on push | Workers Builds |
+| `netlify.toml` | `wrangler.jsonc` |
+| 60 s function limit | 10 ms CPU per request on Free; waiting on fetch doesn't count (file 07) |
 
 ## How to use these docs
 

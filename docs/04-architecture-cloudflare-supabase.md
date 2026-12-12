@@ -17,8 +17,8 @@
                          └──────────── Workers Builds ◄── GitHub repo ◄─┘
 ```
 
-- The browser holds only public values: the Supabase project URL, the Supabase publishable (anon) key, and the user's session JWT.
-- Every secret (Claude, GitHub, PageSpeed, Supabase service key) lives in Worker secrets.
+- The browser holds only public values: the Supabase project URL, the Supabase publishable key, and the user's session JWT.
+- The three secrets (Claude, GitHub, PageSpeed) live in Worker secrets. The Supabase secret key is not used anywhere: the Worker forwards the user's JWT so RLS always applies.
 
 ## Cloudflare Workers with static assets
 
@@ -49,13 +49,12 @@ Key facts:
   },
   "vars": {
     "SUPABASE_URL": "https://<project-ref>.supabase.co",
-    "SUPABASE_PUBLISHABLE_KEY": "<public anon/publishable key>",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_…",
     "OVERPASS_ENDPOINTS": "https://overpass.private.coffee/api/interpreter,https://maps.vk.com/osm/tools/overpass/api/interpreter",
     "NOMINATIM_ENDPOINT": "https://nominatim.openstreetmap.org",
     "CONTACT_EMAIL": "<operator contact shown to OSM services>",
     "GITHUB_REPO": "josephlukelezcano/LeadFinder",
-    "GITHUB_BRANCH": "main",
-    "ADMIN_USER_ID": "<Supabase auth user UUID of the super admin>"
+    "GITHUB_BRANCH": "main"
   },
   "kv_namespaces": [{ "binding": "CACHE", "id": "<kv id>" }],
   "ratelimits": [
@@ -78,7 +77,6 @@ Docs: <https://developers.cloudflare.com/workers/configuration/secrets/>.
 | `ANTHROPIC_API_KEY` | Claude Messages API (Agent Console) |
 | `GITHUB_TOKEN` | Fine-grained PAT, this repo only, Contents read/write |
 | `PAGESPEED_API_KEY` | PSI v5 |
-| `SUPABASE_SECRET_KEY` | Server-side access to admin-only tables (the "service role" / secret key). Bypasses RLS, so use it only in admin routes |
 
 - Set with `npx wrangler secret put NAME` (deploys immediately) or in the dashboard (Workers > Settings > Variables and Secrets). Values are hidden after saving.
 - Local dev: `.dev.vars` (or `.env`) file, **git-ignored**.
@@ -122,23 +120,77 @@ Front-end framework is the front-end agent's choice. Keep the bundle small (phon
 
 ## Supabase
 
-### Auth (email and password)
+### Auth: email and password, Google, one super admin
 
-Docs: <https://supabase.com/docs/guides/auth/passwords>, JWT verification: <https://supabase.com/docs/guides/auth/jwts>, signing keys: <https://supabase.com/docs/guides/auth/signing-keys>.
+Docs: passwords <https://supabase.com/docs/guides/auth/passwords>, Google <https://supabase.com/docs/guides/auth/social-login/auth-google>, JWT verification <https://supabase.com/docs/guides/auth/jwts>, signing keys <https://supabase.com/docs/guides/auth/signing-keys>.
 
-- Browser uses `@supabase/supabase-js`: `signInWithPassword({ email, password })`. The session (access JWT + refresh token) stays in the browser.
-- **Turn off public sign-ups** in the Supabase dashboard (Auth settings). Create the super admin user by hand (or by invite). Add other users by invite if the owner wants them (README, open question 3).
-- Email confirmation and password reset need working email; Supabase's built-in sender is rate-limited and meant for testing. Configure custom SMTP for production.
-- The browser sends `Authorization: Bearer <access_token>` to `/api/*`.
-- The Worker verifies the JWT **locally** against the project's JWKS: `GET https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json` (works when the project uses asymmetric signing keys; with legacy HS256 secrets you must ask the Auth server instead). Check `exp`, `iss` (`https://<ref>.supabase.co/auth/v1`), `aud` (`authenticated`), and read `sub` (user id). Use a small JOSE library that runs on Workers (e.g. `jose`). Cache the JWKS briefly (minutes, not days) so key rotation works.
-- **Admin check**: `payload.sub === env.ADMIN_USER_ID`. Do not trust email alone, and never trust anything the browser says about roles.
+Sign-in methods (from the recipe in the project's guide artifact):
+
+- **Email and password**: `signUp`, `signInWithPassword`, `signOut`, and forgot password (`resetPasswordForEmail`, then `updateUser({ password })` on the return page).
+- **Continue with Google**: `signInWithOAuth({ provider: "google", options: { redirectTo } })`. Setup is manual and done by the owner, not by agents: create a Google Cloud OAuth client (Web application), put the Supabase callback URL in it as the redirect URI, and paste the client ID and client secret **only into Supabase** (Authentication > Sign In / Providers > Google). While the Google app is in Testing, only listed test users can sign in.
+- **URL configuration** in Supabase: Site URL = our Worker URL (`https://leadfinder.<account>.workers.dev` or the custom domain); redirect URLs `https://<our-host>/**` and `http://localhost:8787/**` (wrangler dev's default port; use whatever port local dev really runs on).
+- **Anyone may register.** Every new account is a plain `user`. Exactly one account is promoted to `super_admin` by hand in the SQL editor. Only that account can open the Agents page, chat with agents, or approve changes.
+- Email confirmation and password reset need working email; Supabase's built-in sender is rate-limited and meant for testing. Configure custom SMTP before real users arrive.
+- The browser holds only the Supabase URL and the **publishable** key (`sb_publishable_…`). **The Worker never uses the Supabase secret key either**: it forwards the signed-in user's JWT, so RLS applies to every query, the Worker's included. One fewer secret to leak.
+
+How the Worker checks a request:
+
+1. The browser sends `Authorization: Bearer <access_token>` to `/api/*`.
+2. The Worker verifies the JWT **locally** against the project's JWKS, `GET https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json` (works when the project uses asymmetric signing keys; with legacy HS256 secrets you must ask the Auth server instead). Check `exp`, `iss` (`https://<ref>.supabase.co/auth/v1`), `aud` (`authenticated`), and read `sub`. Use a small JOSE library that runs on Workers (e.g. `jose`). Cache the JWKS for minutes, not days, so key rotation works.
+3. **For admin routes**, the Worker reads the caller's role from `profiles` through PostgREST with the caller's own JWT (`GET /rest/v1/profiles?select=role&id=eq.<sub>`; RLS lets a user read only their own row). `role` must be `super_admin`. Never trust a role the browser sends.
+   - Later optimization: a Supabase custom access token hook can copy the role into the JWT claims, which saves this lookup. Not needed for v1.
 
 ### Data model (proposal)
 
-`supabase/migrations/0001_init.sql`:
+`supabase/migrations/0001_profiles.sql`:
 
 ```sql
--- Saved leads: one row per user per business
+create table public.profiles (
+  id          uuid primary key references auth.users(id) on delete cascade,
+  email       text,
+  role        text not null default 'user' check (role in ('user','super_admin')),
+  created_at  timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+
+-- Users can read their own row. No insert/update/delete policies:
+-- nobody can change a role through the API, including their own.
+create policy "profiles: read own" on public.profiles
+  for select to authenticated using ((select auth.uid()) = id);
+
+-- At most one super admin, enforced by the database.
+create unique index profiles_one_super_admin on public.profiles (role) where role = 'super_admin';
+
+-- Create a profile for every new auth user.
+create function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.profiles (id, email) values (new.id, new.email);
+  return new;
+end $$;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Helper used by admin-only policies.
+create function public.is_super_admin() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.profiles
+                 where id = (select auth.uid()) and role = 'super_admin');
+$$;
+```
+
+`supabase/manual/promote-super-admin.sql` (run once by the owner in the SQL editor; never from the app):
+
+```sql
+-- 1. Find your account
+select id, email, role from public.profiles where email = '<your email>';
+-- 2. Promote it
+update public.profiles set role = 'super_admin' where email = '<your email>';
+```
+
+`supabase/migrations/0002_saved_leads.sql`:
+
+```sql
 create table public.saved_leads (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
@@ -170,44 +222,26 @@ create policy "own leads: update" on public.saved_leads
   for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "own leads: delete" on public.saved_leads
   for delete to authenticated using ((select auth.uid()) = user_id);
-
--- Shared caches, written only by the Worker with the secret key (RLS on, no policies = no client access)
-create table public.site_checks (
-  url         text primary key,
-  result      jsonb not null,
-  checked_at  timestamptz not null default now()
-);
-alter table public.site_checks enable row level security;
-
-create table public.geocode_cache (
-  query       text primary key,
-  lat         double precision not null,
-  lon         double precision not null,
-  display     text,
-  created_at  timestamptz not null default now()
-);
-alter table public.geocode_cache enable row level security;
 ```
 
-Agent Console tables (`agent_sessions`, `agent_messages`, `change_proposals`, `audit_log`) are in file 05. They also have RLS enabled with **no** policies, so only the Worker (secret key) can touch them.
+Shared caches (geocodes, Overpass results, site checks) are **not** in Supabase: they live in Workers KV (binding `CACHE`), which the Worker writes without any Supabase key. Watch the KV Free write cap (about 1,000 writes/day); if it becomes a problem, cache Overpass results with the Cache API on a custom domain.
+
+Agent Console tables (`agent_sessions`, `agent_messages`, `change_proposals`, `audit_log`) are in file 05. Their policies allow access only when `public.is_super_admin()` is true.
 
 RLS notes from the Supabase docs (<https://supabase.com/docs/guides/database/postgres/row-level-security>):
 
-- Enable RLS on **every** table in an exposed schema; a table without RLS is readable with the public key.
+- Enable RLS on **every** table in an exposed schema; a table without RLS is readable with the publishable key. Tick "Enable RLS on new tables automatically" when creating the project.
 - Policies target roles: `anon` (not signed in) and `authenticated`.
 - Wrapping `auth.uid()` in `(select auth.uid())` lets Postgres cache it per statement; index the policy column (`user_id`).
+- `security definer` functions run with their owner's rights: always `set search_path = ''` and keep them tiny (as above).
 - Views bypass RLS by default (they run as their owner) unless created with `security_invoker = true`.
-- The secret / service-role key bypasses RLS entirely: Worker only, never the browser.
-- Test policies with two different users (file 08).
+- The secret / service-role key bypasses RLS entirely. We don't use it anywhere.
+- Test policies with two different users plus the super admin (file 08).
 
 ### Who talks to Supabase?
 
-Two valid options for saved leads:
-
-1. **Browser → Supabase directly** with the publishable key + user JWT; RLS does the protection. Fewer Worker requests (good for the free-plan quota), works naturally with offline sync.
-2. **Browser → Worker → Supabase**, forwarding the user's JWT so RLS still applies. One place for validation and logging.
-
-Proposal: option 1 for saved leads, option 2 (with the secret key, admin-checked) for everything agent-related and for the shared caches.
+- **Auth and saved leads: browser → Supabase directly** with the publishable key and the user's JWT; RLS does the protection. Fewer Worker requests (good for the free-plan quota), works naturally with offline sync.
+- **Agent Console data: browser → Worker → Supabase**, forwarding the admin's JWT, so the Worker can add the Claude and GitHub steps and RLS still applies.
 
 ### Supabase Free plan notes
 
@@ -221,12 +255,12 @@ Free projects are paused after a period of inactivity (check the current pricing
 | `GET /api/geocode?q=…&country=us` | user | City/zip → lat/lon (cached, throttled) |
 | `GET /api/search?lat&lon&radius&category` | user | Businesses, normalized and tiered |
 | `POST /api/check` | user | Score one website |
-| `GET /api/agents` | admin | List agents from `.claude/agents` |
-| `POST /api/agents/:name/chat` | admin | Stream one agent turn (SSE) |
-| `GET /api/proposals` · `GET /api/proposals/:id` | admin | Pending/past change proposals with diffs |
-| `POST /api/proposals/:id/approve` · `/reject` | admin | Commit to GitHub, or discard |
+| `GET /api/agents` | super_admin | List agents from `.claude/agents` |
+| `POST /api/agents/:name/chat` | super_admin | Stream one agent turn (SSE) |
+| `GET /api/proposals` · `GET /api/proposals/:id` | super_admin | Pending/past change proposals with diffs |
+| `POST /api/proposals/:id/approve` · `/reject` | super_admin | Commit to GitHub, or discard |
 
-Whether lead search needs sign-in: proposal **yes**, to protect the Overpass/Nominatim/PSI budgets and the Worker request quota from anonymous traffic.
+Whether lead search needs sign-in: proposal **yes, any registered user** (sign-up is open), to protect the Overpass/Nominatim/PSI budgets and the Worker request quota from anonymous traffic. The landing, How it works and Resources pages need no account. Only `super_admin` reaches the agent and proposal routes.
 
 ## Error handling conventions
 
