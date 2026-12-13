@@ -232,3 +232,15 @@ pre.diff div { white-space: pre; padding: 0 12px; }
 #status.error { background: var(--red); color: #fff; border-color: transparent; }
 
 footer { text-align: center; padding: 10px 16px 28px; }
+
+/* Results map */
+.card.map { height: 300px; padding: 0; overflow: hidden; z-index: 0; }
+.leaflet-container { font: inherit; background: var(--gray-bg); }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--glass-strong); color: var(--text); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.leaflet-popup-content { margin: 12px 14px; font-size: 15px; }
+.leaflet-popup-content div { font-size: 13px; font-weight: 700; margin-top: 2px; }
+button.map-go { min-height: 34px; padding: 0 12px; margin-top: 8px; font-size: 14px; }
+@media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9); } }
+.lead.flash { box-shadow: 0 0 0 3px var(--accent), var(--shadow); }
+.leaflet-control-attribution { font-size: 10px; background: var(--glass-strong) !important; color: var(--muted); }
+.leaflet-bar a { background: var(--glass-strong); color: var(--text); border-color: var(--edge); }

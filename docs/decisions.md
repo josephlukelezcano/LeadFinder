@@ -13,3 +13,4 @@ Answers to the open questions from the research (`docs/README.md`), plus the gui
 | 7 | Login | Supabase email and password plus Continue with Google. Anyone can register; one `super_admin` (set by hand in SQL) is the only user of the Agents page. |
 | 8 | Daily cap on agent chats | 50 agent chat turns per day in total (UTC), counted from `audit_log` by `public.agent_turns_left_today()`; the Worker answers 429 when it reaches 0. |
 | 9 | Login implementation | Profiles table with a role column (default `user`), one `super_admin` set by hand. Migrations in `supabase/migrations/`, promotion script in `supabase/manual/promote-super-admin.sql`. Owned by `supabase-auth-engineer`. |
+| 10 | Results map and size | At most 50 results per search (best leads first). A Leaflet map with free OpenStreetMap tiles (`tile.openstreetmap.org`), light use with attribution, per the OSM tile usage policy. No paid map API. |

@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { CATEGORIES } from "../shared/categories.js";
 import { lineDiff } from "./diff.js";
 import { icon, svg } from "./icons.js";
+import { leadMap } from "./map.js";
 
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
@@ -74,12 +75,16 @@ function searchPage() {
 function renderResults(list) {
   if (!lastResults.length) return list.replaceChildren(empty("search", "No businesses found", "Try a bigger distance or another category."));
   const n = (f) => lastResults.filter(f).length;
+  const mapBox = h("div", { class: "card map", role: "region", "aria-label": "Map of results" });
+  const cards = lastResults.map((l, i) => { const c = leadCard(l); c.style.animationDelay = `${Math.min(i, 10) * 40}ms`; return c; });
   list.replaceChildren(
     h("div", { class: "summary" },
       h("div", { class: "card stat red" }, h("b", {}, n((l) => l.label === "none")), h("span", {}, "No website")),
       h("div", { class: "card stat orange" }, h("b", {}, n((l) => ["needs_redesign", "dated"].includes(l.label))), h("span", {}, "Needs work")),
-      h("div", { class: "card stat blue" }, h("b", {}, lastResults.length), h("span", {}, "Total"))),
-    ...lastResults.map((l, i) => { const c = leadCard(l); c.style.animationDelay = `${Math.min(i, 10) * 40}ms`; return c; }));
+      h("div", { class: "card stat blue" }, h("b", {}, lastResults.length), h("span", {}, lastResults.length >= 50 ? "Top 50" : "Total"))),
+    mapBox,
+    ...cards);
+  leadMap(mapBox, lastPlace, lastResults, LABELS, (i) => { cards[i].scrollIntoView({ behavior: "smooth", block: "center" }); cards[i].classList.add("flash"); setTimeout(() => cards[i].classList.remove("flash"), 1200); });
 }
 
 function leadCard(l, saved = null) {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 rmSync("dist", { recursive: true, force: true });
 cpSync("public", "dist", { recursive: true });
+cpSync("node_modules/leaflet/dist/leaflet.css", "dist/leaflet.css");
 await build({ entryPoints: ["src/app/main.js"], bundle: true, minify: true, format: "esm", outfile: "dist/app.js" });
 
 function parseAgent(text) {

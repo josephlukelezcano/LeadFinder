@@ -47,6 +47,7 @@ export function normalize(el) {
     category: t.amenity || t.shop || t.craft || t.office || t.leisure || "" };
 }
 
+export const MAX_RESULTS = 50;
 const RANK = { none: 0, needs_redesign: 1, dated: 2, unchecked: 3, good: 4 };
 export function sortLeads(leads) {
   return leads.sort((a, b) => RANK[a.label] - RANK[b.label] || a.name.localeCompare(b.name));
@@ -74,5 +75,6 @@ export async function search(env, { lat, lon, radius, category }) {
   }
   // Add saved Check site results (cached by URL) so sites that need a redesign sort first.
   const checks = await g.get(leads.filter((l) => l.website).map((l) => `check:${l.website}`));
-  return sortLeads(leads.map((l) => ({ ...l, label: !l.website ? "none" : checks[`check:${l.website}`]?.label || "unchecked" })));
+  const labelled = leads.map((l) => ({ ...l, label: !l.website ? "none" : checks[`check:${l.website}`]?.label || "unchecked" }));
+  return sortLeads(labelled).slice(0, MAX_RESULTS); // best leads first, at most 50
 }
