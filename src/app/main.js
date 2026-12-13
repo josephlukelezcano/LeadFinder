@@ -252,7 +252,10 @@ async function proposalPage(id) {
 
 // ---------- Navigation and router ----------
 function renderNav(route) {
-  const items = [["#/", "search", "Search"], ["#/saved", "bookmark", "Saved"], isAdmin && ["#/agents", "users", "Agents"], ["#/how", "info", "How it works"], session && ["#/logout", "logout", "Log out"]].filter(Boolean);
+  // Logged out: only Log in and How it works (the other pages need an account).
+  const items = (session
+    ? [["#/", "search", "Search"], ["#/saved", "bookmark", "Saved"], isAdmin && ["#/agents", "users", "Agents"], ["#/how", "info", "How it works"], ["#/logout", "logout", "Log out"]]
+    : [["#/", "login", "Log in"], ["#/how", "info", "How it works"]]).filter(Boolean);
   $("#nav").innerHTML = items.map(([href, ic, text]) => {
     const current = href === `#${route}` || (href === "#/agents" && route.startsWith("/proposal"));
     return `<a href="${href}"${current ? ' aria-current="page"' : ""}>${svg(ic)}<span>${text}</span></a>`;
