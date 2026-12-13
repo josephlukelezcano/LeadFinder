@@ -19,3 +19,7 @@ Answers to the open questions from the research (`docs/README.md`), plus the gui
 ## 12. Faster search: box query, backup server after 6 s
 
 Overpass answers a bounding box much faster than `around:`, so the Worker asks for the box and trims results to the circle itself. If the first map server hasn't answered in 6 seconds, the backup is asked too; the first good answer wins and the other request is cancelled. The app shows what it is doing while it waits.
+
+## 13. Small businesses only
+
+Chains are left out of results: anything OpenStreetMap tags with a brand (`brand`, `brand:wikidata`, `operator:wikidata`), and any name that appears 3 or more times in one search.

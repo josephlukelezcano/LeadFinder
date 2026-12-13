@@ -104,7 +104,16 @@ export function normalize(el) {
   return { id: `${el.type}/${el.id}`, name: t.name, phone: t.phone || t["contact:phone"] || "", address,
     website: social ? "" : website, social: social ? website : (t["contact:facebook"] || t["contact:instagram"] || ""),
     lat: el.lat ?? el.center?.lat, lon: el.lon ?? el.center?.lon,
+    chain: Boolean(t.brand || t["brand:wikidata"] || t["operator:wikidata"]), // franchises are tagged with a brand
     category: t.amenity || t.healthcare || t.shop || t.craft || t.office || t.leisure || "" };
+}
+
+/** Small businesses only: drop branded chains, and names that appear 3+ times in one search. */
+export function smallOnly(leads) {
+  const key = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const seen = {};
+  for (const l of leads) seen[key(l.name)] = (seen[key(l.name)] || 0) + 1;
+  return leads.filter((l) => !l.chain && seen[key(l.name)] < 3);
 }
 
 export const MAX_RESULTS = 50;
@@ -119,7 +128,7 @@ export async function search(env, { lat, lon, radius, category, offset }) {
   lat = Number(lat); lon = Number(lon); radius = Math.min(Math.max(Number(radius) || 3000, 500), 10000);
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new HttpError(400, "Bad location");
   const g = gate(env);
-  const key = `osm4:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
+  const key = `osm5:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
   let leads = (await g.get([key]))[key], source = "cache";
   if (!leads) {
     const query = buildQuery(category, lat.toFixed(5), lon.toFixed(5), radius);
@@ -129,6 +138,7 @@ export async function search(env, { lat, lon, radius, category, offset }) {
       .filter((l) => l.lat != null && distance(lat, lon, l.lat, l.lon) <= radius); // box → circle
     if (leads.length) await g.put(key, leads, 86400); // don't remember empty answers
   }
+  leads = smallOnly(leads);
   // Add saved Check site results (cached by URL) so sites that need a redesign sort first.
   const checks = await g.get(leads.filter((l) => l.website).map((l) => `check:${l.website}`));
   const labelled = leads.map((l) => ({ ...l, label: !l.website ? "none" : checks[`check:${l.website}`]?.label || "unchecked" }));

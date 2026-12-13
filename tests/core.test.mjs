@@ -73,3 +73,10 @@ test("more website tags are read, and Wix sites count as websites", async () => 
   assert.equal(normalize({ type: "node", id: 1, tags: { name: "A", "contact:url": "https://a.com" } }).website, "https://a.com");
   assert.equal(normalize({ type: "node", id: 2, tags: { name: "B", website: "https://b.wixsite.com/b" } }).website, "https://b.wixsite.com/b");
 });
+
+test("small businesses only: branded chains and repeated names are dropped", async () => {
+  const { smallOnly } = await import("../src/worker/lib/osm.js");
+  const leads = [{ name: "Joe's Dental" }, { name: "Aspen Dental", chain: true },
+    { name: "Smile Co" }, { name: "Smile Co." }, { name: "SMILE CO" }, { name: "Two Shops" }, { name: "Two Shops" }];
+  assert.deepEqual(smallOnly(leads).map((l) => l.name), ["Joe's Dental", "Two Shops", "Two Shops"]);
+});
