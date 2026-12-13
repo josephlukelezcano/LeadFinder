@@ -2,6 +2,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { CATEGORIES } from "../shared/categories.js";
 import { lineDiff } from "./diff.js";
+import { icon, svg } from "./icons.js";
 
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
@@ -15,12 +16,16 @@ function h(tag, attrs = {}, ...kids) {
     if (v == null || v === false) continue;
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else if (k === "class") el.className = v; else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
+  for (const k of kids.flat()) if (k != null && k !== false && k !== "") el.append(k instanceof Node ? k : String(k));
   return el;
 }
 const LABELS = { none: "No website", needs_redesign: "Needs a redesign", dated: "Dated", good: "Good", unchecked: "Not checked" };
 const badge = (label) => h("span", { class: `badge ${label}` }, LABELS[label] || label);
 const safeHref = (u) => { try { const x = new URL(/^https?:/i.test(u) ? u : `https://${u}`); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
+const hero = (title, sub) => h("div", { class: "hero" }, h("h1", {}, title), sub && h("p", {}, sub));
+const empty = (ic, title, text) => h("div", { class: "card empty" }, h("div", { class: "big" }, icon(ic)), h("h2", {}, title), h("p", { class: "muted" }, text));
+const fact = (ic, content) => h("li", {}, h("span", { class: "ic" }, icon(ic)), h("span", {}, content));
+const shortHost = (u) => { try { return new URL(safeHref(u)).host.replace(/^www\./, ""); } catch { return u; } };
 
 async function api(path, init = {}) {
   const r = await fetch(path, { ...init, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token}` } });
@@ -28,170 +33,239 @@ async function api(path, init = {}) {
   if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
   return data;
 }
-function status(msg, kind = "") { const el = $("#status"); el.textContent = msg; el.className = kind; }
+let toastTimer;
+function status(msg, kind = "") {
+  const el = $("#status"); el.textContent = msg; el.className = kind;
+  clearTimeout(toastTimer); if (msg && kind !== "error") toastTimer = setTimeout(() => { el.textContent = ""; }, 5000);
+}
 
 // ---------- Search ----------
 function searchPage() {
-  const q = h("input", { id: "q", placeholder: "City or zip code", autocomplete: "postal-code", value: lastPlace?.q || "" });
+  const q = h("input", { id: "q", placeholder: "City or zip code", autocomplete: "postal-code", value: lastPlace?.q || "", enterkeyhint: "search" });
   const cat = h("select", { id: "cat", "aria-label": "Category" }, Object.entries(CATEGORIES).map(([k, c]) => h("option", { value: k }, c.label)));
   const rad = h("select", { id: "rad", "aria-label": "Distance" }, [["1500", "1 mile"], ["3000", "2 miles"], ["5000", "3 miles"], ["8000", "5 miles"]].map(([v, t]) => h("option", { value: v, selected: v === "3000" }, t)));
   if (lastPlace) { cat.value = lastPlace.cat; rad.value = lastPlace.rad; }
   const list = h("div", { id: "results", "aria-live": "polite" });
+  const go = h("button", { type: "submit", class: "wide" }, icon("search"), "Find businesses");
   async function run(loc) {
     try {
-      status("Searching…");
+      go.disabled = true;
+      list.replaceChildren(h("div", { class: "skeleton" }), h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
       const place = loc || await api(`/api/geocode?q=${encodeURIComponent(q.value)}`);
       lastPlace = { ...place, q: q.value, cat: cat.value, rad: rad.value };
       const { leads } = await api(`/api/search?lat=${place.lat}&lon=${place.lon}&radius=${rad.value}&category=${cat.value}`);
       lastResults = leads; renderResults(list);
-      status(`${leads.length} businesses found${place.name ? ` near ${place.name.split(",")[0]}` : ""}. No website first.`);
-    } catch (e) { status(e.message, "error"); }
+      status(`${leads.length} businesses found${place.name ? ` near ${place.name.split(",")[0]}` : ""}`);
+    } catch (e) { list.replaceChildren(); status(e.message, "error"); }
+    go.disabled = false;
   }
-  const locate = () => navigator.geolocation.getCurrentPosition((p) => run({ lat: p.coords.latitude, lon: p.coords.longitude }),
+  const locate = () => navigator.geolocation.getCurrentPosition((p) => { q.value = ""; run({ lat: p.coords.latitude, lon: p.coords.longitude }); },
     () => status("Location is off. Type a city or zip instead.", "error"));
   const form = h("form", { class: "card search", onsubmit: (e) => { e.preventDefault(); run(); } },
-    h("label", { for: "q" }, "Where"), h("div", { class: "row" }, q, h("button", { type: "button", class: "ghost", onclick: locate }, "Use my location")),
-    h("div", { class: "row" }, cat, rad), h("button", { type: "submit" }, "Find businesses"));
-  show(h("h1", {}, "Find leads"), form, list);
+    h("label", { for: "q" }, "Where"),
+    h("div", { class: "row" }, h("div", { class: "field-icon" }, icon("pin"), q),
+      h("button", { type: "button", class: "ghost", onclick: locate }, icon("locate"), "Near me")),
+    h("label", { for: "cat" }, "What"),
+    h("div", { class: "row" }, cat, rad), go);
+  show(hero("Find your next client", "Local businesses with no website or a tired one, best leads first."), form, list);
   if (lastResults.length) renderResults(list);
 }
 
 function renderResults(list) {
-  list.replaceChildren(...lastResults.map((l) => leadCard(l)));
+  if (!lastResults.length) return list.replaceChildren(empty("search", "No businesses found", "Try a bigger distance or another category."));
+  const n = (f) => lastResults.filter(f).length;
+  list.replaceChildren(
+    h("div", { class: "summary" },
+      h("div", { class: "card stat red" }, h("b", {}, n((l) => l.label === "none")), h("span", {}, "No website")),
+      h("div", { class: "card stat orange" }, h("b", {}, n((l) => ["needs_redesign", "dated"].includes(l.label))), h("span", {}, "Needs work")),
+      h("div", { class: "card stat blue" }, h("b", {}, lastResults.length), h("span", {}, "Total"))),
+    ...lastResults.map((l, i) => { const c = leadCard(l); c.style.animationDelay = `${Math.min(i, 10) * 40}ms`; return c; }));
 }
 
 function leadCard(l, saved = null) {
   const out = h("div", { class: "check" });
   const site = l.website && safeHref(l.website);
-  const card = h("article", { class: "card lead" },
-    h("div", { class: "row between" }, h("h2", {}, l.name), badge(l.label)),
-    l.category && h("p", { class: "muted" }, l.category.replace(/_/g, " ")),
-    l.address && h("p", {}, l.address),
-    l.phone && h("p", {}, h("a", { href: `tel:${l.phone.replace(/[^\d+]/g, "")}` }, l.phone)),
-    site && h("p", {}, h("a", { href: site, target: "_blank", rel: "noopener noreferrer" }, l.website)),
-    l.social && safeHref(l.social) && h("p", { class: "muted" }, "Social: ", h("a", { href: safeHref(l.social), target: "_blank", rel: "noopener noreferrer" }, l.social)),
-    h("div", { class: "row" },
+  const card = h("article", { class: `card lead ${l.label}` },
+    h("div", { class: "row between" }, h("div", {}, h("h2", {}, l.name), l.category && h("span", { class: "kind" }, l.category.replace(/_/g, " "))), badge(l.label)),
+    h("ul", { class: "facts" },
+      l.address && fact("pin", l.address),
+      l.phone && fact("phone", h("a", { href: `tel:${l.phone.replace(/[^\d+]/g, "")}` }, l.phone)),
+      site && fact("globe", h("a", { href: site, target: "_blank", rel: "noopener noreferrer" }, shortHost(l.website))),
+      l.social && safeHref(l.social) && fact("link", h("a", { href: safeHref(l.social), target: "_blank", rel: "noopener noreferrer" }, `Social page · ${shortHost(l.social)}`))),
+    h("div", { class: "row actions" },
       site && h("button", { class: "ghost", onclick: async (e) => {
-        e.target.disabled = true; out.replaceChildren(h("p", { class: "muted" }, "Checking… this takes up to a minute."));
-        try { const r = await api("/api/check", { method: "POST", body: JSON.stringify({ url: l.website }) }); l.label = r.label; l.lastCheck = r; showCheck(out, r); card.querySelector(".badge").replaceWith(badge(r.label));
-          if (saved) await sb.from("saved_leads").update({ label: r.label, last_check: r, updated_at: new Date().toISOString() }).eq("id", saved.id); }
-        catch (err) { out.replaceChildren(h("p", { class: "error" }, err.message)); }
-        e.target.disabled = false; } }, "Check site"),
-      !saved && h("button", { class: "ghost", onclick: (e) => saveLead(l, e.target) }, "Save"),
-      saved && h("select", { "aria-label": "Status", onchange: (e) => sb.from("saved_leads").update({ status: e.target.value }).eq("id", saved.id) },
-        ["new", "contacted", "interested", "won", "lost"].map((s) => h("option", { value: s, selected: s === saved.status }, s))),
-      saved && h("button", { class: "ghost danger", onclick: async () => { await sb.from("saved_leads").delete().eq("id", saved.id); card.remove(); } }, "Remove")),
+        const b = e.currentTarget; b.disabled = true;
+        out.replaceChildren(h("p", { class: "muted" }, h("span", { class: "spinner" }), "Checking the site on a phone… up to a minute."));
+        try {
+          const r = await api("/api/check", { method: "POST", body: JSON.stringify({ url: l.website }) });
+          l.label = r.label; l.lastCheck = r; showCheck(out, r);
+          card.className = `card lead ${r.label}`; card.querySelector(".badge").replaceWith(badge(r.label));
+          if (saved) await sb.from("saved_leads").update({ label: r.label, last_check: r, updated_at: new Date().toISOString() }).eq("id", saved.id);
+        } catch (err) { out.replaceChildren(h("p", { class: "error" }, err.message)); }
+        b.disabled = false; } }, icon("pulse"), "Check site"),
+      !saved && h("button", { class: "ghost", onclick: (e) => saveLead(l, e.currentTarget) }, icon("bookmark"), "Save"),
+      saved && h("select", { "aria-label": "Status", style: "flex:0 1 160px", onchange: (e) => sb.from("saved_leads").update({ status: e.target.value }).eq("id", saved.id) },
+        ["new", "contacted", "interested", "won", "lost"].map((s) => h("option", { value: s, selected: s === saved.status }, s[0].toUpperCase() + s.slice(1)))),
+      saved && h("button", { class: "ghost danger", "aria-label": `Remove ${l.name}`, onclick: async () => { await sb.from("saved_leads").delete().eq("id", saved.id); card.remove(); } }, icon("trash"), "Remove")),
     out);
   if (l.lastCheck) showCheck(out, l.lastCheck);
   return card;
 }
 
+function meter(name, v) {
+  const band = v == null ? "" : v < 50 ? "poor" : v < 90 ? "mid" : "good";
+  return h("div", { class: `meter ${band}` }, h("div", { class: "top" }, h("span", {}, name), h("b", {}, v ?? "?")),
+    h("div", { class: "bar" }, h("i", { style: `width:${v ?? 0}%` })));
+}
+
 function showCheck(out, r) {
   const s = r.scores || {};
-  out.replaceChildren(h("p", {}, h("strong", {}, LABELS[r.label])),
-    r.reasons.length ? h("ul", {}, r.reasons.map((x) => h("li", {}, x))) : h("p", {}, "Looks modern. Probably not a lead."),
-    h("p", { class: "muted" }, `Performance ${s.performance ?? "?"} · Accessibility ${s.accessibility ?? "?"} · SEO ${s.seo ?? "?"} · Best practices ${s.bestPractices ?? "?"}`));
+  out.replaceChildren(h("h3", {}, LABELS[r.label]),
+    r.reasons.length ? h("ul", {}, r.reasons.map((x) => h("li", {}, x))) : h("p", { class: "muted" }, "Looks modern. Probably not a lead."),
+    h("div", { class: "meters" }, meter("Performance", s.performance), meter("Accessibility", s.accessibility), meter("SEO", s.seo), meter("Best practices", s.bestPractices)));
 }
 
 async function saveLead(l, btn) {
   const { error } = await sb.from("saved_leads").upsert({ osm_id: l.id, name: l.name, category: l.category, phone: l.phone, address: l.address,
     website: l.website, lat: l.lat, lon: l.lon, label: l.label, last_check: l.lastCheck || null }, { onConflict: "user_id,osm_id" });
-  btn.textContent = error ? "Error" : "Saved ✓"; btn.disabled = !error;
+  btn.replaceChildren(icon(error ? "info" : "check"), error ? "Error" : "Saved"); btn.disabled = !error;
+  if (!error) status(`Saved ${l.name}`);
 }
 
 // ---------- Saved ----------
 async function savedPage() {
-  show(h("h1", {}, "Saved leads"), h("p", { class: "muted" }, "Loading…"));
+  show(hero("Saved leads", "Track who you've contacted."), h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
   const { data, error } = await sb.from("saved_leads").select("*").order("created_at", { ascending: false });
   if (error) return status(error.message, "error");
-  show(h("h1", {}, "Saved leads"), data.length ? "" : h("p", { class: "muted" }, "Nothing saved yet."),
+  show(hero("Saved leads", data.length ? `${data.length} lead${data.length === 1 ? "" : "s"} saved. Set a status as you go.` : "Track who you've contacted."),
+    data.length ? "" : empty("bookmark", "Nothing saved yet", "Tap Save on a business in Search and it shows up here."),
     ...data.map((r) => leadCard({ id: r.osm_id, name: r.name, category: r.category, phone: r.phone, address: r.address, website: r.website,
       label: r.label || (r.website ? "unchecked" : "none"), lastCheck: r.last_check }, r)));
 }
 
 // ---------- Login ----------
 function loginPage() {
-  const email = h("input", { type: "email", id: "email", autocomplete: "email", required: true });
-  const pw = h("input", { type: "password", id: "pw", autocomplete: "current-password", minlength: 8 });
-  const act = async (fn) => { try { status("…"); const { error } = await fn(); if (error) throw error; } catch (e) { status(e.message, "error"); } };
-  show(h("h1", {}, "Log in"),
+  const email = h("input", { type: "email", id: "email", autocomplete: "email", required: true, placeholder: "you@example.com" });
+  const pw = h("input", { type: "password", id: "pw", autocomplete: "current-password", minlength: 8, placeholder: "At least 8 characters" });
+  const act = async (fn) => { try { status("One moment…"); const { error } = await fn(); if (error) throw error; } catch (e) { status(e.message, "error"); } };
+  show(h("div", { class: "auth" },
+    h("img", { class: "logo", src: "/icons/icon-192.png", alt: "" }),
+    hero("Lead Finder", "Find local businesses that need a website."),
     h("form", { class: "card", onsubmit: (e) => { e.preventDefault(); act(() => sb.auth.signInWithPassword({ email: email.value, password: pw.value })); } },
+      h("button", { type: "button", class: "google", onclick: () => act(() => sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin } })) },
+        h("b", { style: "color:#4285f4" }, "G"), "Continue with Google"),
+      h("div", { class: "divider" }, "or use email"),
       h("label", { for: "email" }, "Email"), email, h("label", { for: "pw" }, "Password"), pw,
-      h("button", { type: "submit" }, "Log in"),
-      h("button", { type: "button", class: "ghost", onclick: () => act(async () => { const r = await sb.auth.signUp({ email: email.value, password: pw.value,
-        options: { emailRedirectTo: location.origin } }); if (!r.error) status("Check your email to confirm your account."); return r; }) }, "Create account"),
-      h("button", { type: "button", class: "ghost", onclick: () => act(async () => { const r = await sb.auth.resetPasswordForEmail(email.value, { redirectTo: location.origin });
-        if (!r.error) status("Check your email for a reset link."); return r; }) }, "Forgot password"),
-      h("hr"), h("button", { type: "button", class: "ghost", onclick: () => act(() => sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin } })) }, "Continue with Google")));
+      h("button", { type: "submit", class: "wide" }, "Log in"),
+      h("div", { class: "links" },
+        h("button", { type: "button", onclick: () => act(async () => { const r = await sb.auth.signUp({ email: email.value, password: pw.value,
+          options: { emailRedirectTo: location.origin } }); if (!r.error) status("Check your email to confirm your account."); return r; }) }, "Create account"),
+        h("button", { type: "button", onclick: () => act(async () => { const r = await sb.auth.resetPasswordForEmail(email.value, { redirectTo: location.origin });
+          if (!r.error) status("Check your email for a reset link."); return r; }) }, "Forgot password?")))));
 }
 
 function newPasswordPage() {
   const pw = h("input", { type: "password", id: "npw", autocomplete: "new-password", minlength: 8, required: true });
-  show(h("h1", {}, "Choose a new password"), h("form", { class: "card", onsubmit: async (e) => { e.preventDefault();
+  show(h("div", { class: "auth" }, hero("New password", "Choose a new password for your account."), h("form", { class: "card", onsubmit: async (e) => { e.preventDefault();
     const { error } = await sb.auth.updateUser({ password: pw.value }); if (error) status(error.message, "error"); else { status("Password changed."); go("#/"); } } },
-    h("label", { for: "npw" }, "New password"), pw, h("button", { type: "submit" }, "Save password")));
+    h("label", { for: "npw" }, "New password"), pw, h("button", { type: "submit", class: "wide" }, "Save password"))));
 }
 
 // ---------- How it works ----------
 function howPage() {
-  show(h("h1", {}, "How it works"), h("div", { class: "card" },
-    h("p", {}, "Lead Finder finds local businesses from OpenStreetMap and puts the best website leads first: businesses with no website, then sites that need a redesign, then dated ones."),
-    h("p", {}, "Check site runs Google PageSpeed Insights on the phone version of a site (performance, accessibility, SEO, best practices) and looks at HTTPS, the mobile viewport tag and the footer copyright year."),
-    h("p", {}, "Map data © ", h("a", { href: "https://www.openstreetmap.org/copyright", target: "_blank", rel: "noopener" }, "OpenStreetMap contributors"),
-      ". Missing or wrong? ", h("a", { href: "https://www.openstreetmap.org/fixthemap", target: "_blank", rel: "noopener" }, "Fix the map"), "."),
-    h("p", {}, "Install it: on iPhone tap Share, then Add to Home Screen. On Android tap Install app in the browser menu.")));
+  const step = (n, title, text) => h("div", { class: "card step" }, h("span", { class: "num" }, n), h("div", {}, h("h2", {}, title), h("p", {}, text)));
+  show(hero("How it works", "From a zip code to a call list in under a minute."),
+    h("div", { class: "steps" },
+      step(1, "Search your area", "Type a city or zip, or tap Near me, then pick a type of business."),
+      step(2, "Best leads first", "Businesses with no website come first, then sites that need a redesign, then dated ones."),
+      step(3, "Check a site", "Check site tests the phone version with Google PageSpeed (performance, accessibility, SEO, best practices) and looks at HTTPS, the mobile viewport and the copyright year."),
+      step(4, "Save and follow up", "Save leads, call them straight from the app and track their status.")),
+    h("div", { class: "card" }, h("h2", {}, "What the labels mean"), h("div", { class: "legend" }, ["none", "needs_redesign", "dated", "good"].map(badge))),
+    h("div", { class: "card" }, h("h2", {}, "Install it"), h("p", { class: "muted" }, "iPhone: tap Share, then Add to Home Screen. Android: tap Install app in the browser menu.")),
+    h("p", { class: "muted small", style: "text-align:center" }, "Map data © ", h("a", { href: "https://www.openstreetmap.org/copyright", target: "_blank", rel: "noopener" }, "OpenStreetMap contributors"),
+      ". Missing or wrong? ", h("a", { href: "https://www.openstreetmap.org/fixthemap", target: "_blank", rel: "noopener" }, "Fix the map"), "."));
 }
 
 // ---------- Agents (super admin) ----------
-let chatState = { agent: null, sessionId: null, log: [] };
+const HUES = [212, 262, 330, 20, 150, 190, 280, 40, 0, 230, 170, 300];
+const agentInfo = (a, i) => {
+  const m = a.personality.match(/Your name is (\w+)\.\s*([^.]*\.)?/);
+  return { first: m?.[1] || a.name, line: (m?.[2] || a.personality.split("\n")[0]).trim(), hue: HUES[i % HUES.length] };
+};
+const avatar = (info) => h("span", { class: "avatar", style: `background:linear-gradient(135deg,hsl(${info.hue} 85% 58%),hsl(${info.hue + 40} 80% 52%))` }, info.first[0]);
+
+let chatState = { agent: null, info: null, sessionId: null, log: [] };
 async function agentsPage() {
-  show(h("h1", {}, "Agents"), h("p", { class: "muted" }, "Loading…"));
+  show(hero("Agents", "Your AI team. Chat with an expert and approve their changes."), h("div", { class: "skeleton" }));
   const [{ agents }, { proposals }] = await Promise.all([api("/api/agents"), api("/api/proposals")]);
   const chatBox = h("section", { id: "chat" });
-  const props = h("section", { class: "card" }, h("h2", {}, "Change proposals"), proposals.length ? h("ul", { class: "plain" }, proposals.map((p) =>
-    h("li", {}, h("a", { href: `#/proposal/${p.id}` }, `#${p.id} ${p.title}`), " ", h("span", { class: `badge ${p.status}` }, p.status), ` · ${p.agent_name}`))) : h("p", { class: "muted" }, "None yet."));
-  show(h("h1", {}, "Agents"), props, h("div", { class: "grid" }, agents.map((a) =>
-    h("article", { class: "card agent" }, h("h2", {}, a.name), h("p", { class: "muted" }, `Model: ${a.model} · ${a.knowledge.length} knowledge files`),
-      h("p", {}, a.personality.split("\n")[0]), h("p", { class: "small" }, a.description),
-      h("button", { onclick: () => { chatState = { agent: a.name, sessionId: null, log: [] }; renderChat(chatBox); chatBox.scrollIntoView(); } }, `Chat with ${a.name}`)))), chatBox);
+  show(hero("Agents", "Your AI team. Chat with an expert and approve their changes."),
+    h("section", { class: "card" }, h("h2", {}, "Change proposals"), proposals.length ? h("ul", { class: "plain" }, proposals.map((p) =>
+      h("li", {}, h("span", { class: `badge ${p.status}` }, p.status), h("a", { href: `#/proposal/${p.id}` }, `#${p.id} ${p.title}`), h("span", { class: "muted small" }, p.agent_name))))
+      : h("p", { class: "muted" }, "None yet. Ask an agent for a change and it shows up here for you to approve.")),
+    chatBox,
+    h("p", { class: "section-title" }, `The team · ${agents.length}`),
+    h("div", { class: "grid" }, agents.map((a, i) => { const info = agentInfo(a, i);
+      return h("article", { class: "card agent" },
+        h("div", { class: "who" }, avatar(info), h("div", {}, h("h2", {}, info.first), h("span", { class: "role" }, a.name.replace(/-/g, " ")))),
+        h("p", { class: "about" }, info.line),
+        h("div", { class: "chips" }, h("span", { class: "chip" }, a.model), h("span", { class: "chip" }, `${a.knowledge.length} knowledge files`)),
+        h("button", { class: "ghost", onclick: () => { chatState = { agent: a.name, info, sessionId: null, log: [] }; renderChat(chatBox); chatBox.scrollIntoView({ behavior: "smooth" }); } },
+          icon("sparkle"), `Chat with ${info.first}`)); })));
   if (chatState.agent) renderChat(chatBox);
 }
 
 function renderChat(box) {
-  const input = h("textarea", { rows: 3, placeholder: `Ask ${chatState.agent}…`, "aria-label": "Message" });
-  const send = h("button", { type: "submit" }, "Send");
-  box.replaceChildren(h("div", { class: "card" }, h("h2", {}, `Chat: ${chatState.agent}`),
-    h("div", { class: "log" }, chatState.log.map((m) => h("div", { class: `msg ${m.who}` }, m.text,
-      m.proposalId && h("p", {}, h("a", { href: `#/proposal/${m.proposalId}` }, `Review proposal #${m.proposalId}`))))),
-    h("form", { onsubmit: async (e) => { e.preventDefault(); const text = input.value.trim(); if (!text) return;
-      chatState.log.push({ who: "me", text }); send.disabled = true; send.textContent = "Thinking…";
+  const { info } = chatState;
+  const input = h("textarea", { rows: 2, placeholder: `Message ${info.first}…`, "aria-label": "Message" });
+  const send = h("button", { type: "submit", "aria-label": "Send" }, icon("send"), "Send");
+  const log = h("div", { class: "log" }, chatState.log.length ? chatState.log.map((m) => h("div", { class: `msg ${m.who}` }, m.text,
+    m.proposalId && h("p", {}, h("a", { href: `#/proposal/${m.proposalId}`, style: "font-weight:700" }, `Review proposal #${m.proposalId} →`))))
+    : h("p", { class: "muted small" }, `Ask ${info.first} a question or for a change. Changes wait for your Approve.`));
+  box.replaceChildren(h("div", { class: "card" },
+    h("div", { class: "chat-head" }, avatar(info), h("div", {}, h("h2", {}, `Chat with ${info.first}`), h("span", { class: "muted small" }, chatState.agent))),
+    log,
+    h("form", { class: "composer", onsubmit: async (e) => { e.preventDefault(); const text = input.value.trim(); if (!text) return;
+      chatState.log.push({ who: "me", text }); send.disabled = true; send.replaceChildren(h("span", { class: "spinner" }), "Thinking");
+      log.append(h("div", { class: "msg me" }, text)); input.value = "";
       try { const r = await api(`/api/agents/${chatState.agent}/chat`, { method: "POST", body: JSON.stringify({ message: text, sessionId: chatState.sessionId }) });
-        chatState.sessionId = r.sessionId; chatState.log.push({ who: "agent", text: r.reply, proposalId: r.proposalId }); status(`${r.turnsLeft} agent turns left today.`); }
+        chatState.sessionId = r.sessionId; chatState.log.push({ who: "agent", text: r.reply, proposalId: r.proposalId }); status(`${r.turnsLeft} agent turns left today`); }
       catch (err) { chatState.log.push({ who: "agent", text: `Error: ${err.message}` }); }
       renderChat(box); } }, input, send)));
+  log.scrollTop = log.scrollHeight;
 }
 
 async function proposalPage(id) {
-  show(h("h1", {}, `Proposal #${id}`), h("p", { class: "muted" }, "Loading…"));
+  show(hero(`Proposal #${id}`), h("div", { class: "skeleton" }));
   const p = await api(`/api/proposals/${id}`);
   const decide = async (what) => { try { const r = await api(`/api/proposals/${id}/${what}`, { method: "POST" });
     status(r.status === "committed" ? `Committed ${r.commit_sha.slice(0, 7)}. Cloudflare will redeploy in a minute or two.` : r.error || r.status, r.status === "committed" || r.status === "rejected" ? "" : "error"); proposalPage(id); }
     catch (e) { status(e.message, "error"); } };
-  show(h("h1", {}, `#${p.id} ${p.title}`), h("p", {}, badge(p.status), ` by ${p.agent_name}`), p.summary && h("p", {}, p.summary),
-    p.error && h("p", { class: "error" }, p.error), p.commit_sha && h("p", {}, `Commit ${p.commit_sha}`),
+  show(h("p", {}, h("a", { href: "#/agents" }, "← Agents")), hero(`#${p.id} ${p.title}`),
+    h("div", { class: "card" }, h("div", { class: "row" }, badge(p.status), h("span", { class: "muted" }, `by ${p.agent_name} · ${p.files.length} file${p.files.length === 1 ? "" : "s"}`)),
+      p.summary && h("p", {}, p.summary), p.error && h("p", { class: "error" }, p.error), p.commit_sha && h("p", { class: "mono" }, `Commit ${p.commit_sha}`)),
     ...p.files.map((f) => h("div", { class: "card" }, h("h2", { class: "mono" }, `${f.action}: ${f.path}`),
       h("pre", { class: "diff" }, lineDiff(f.old, f.action === "delete" ? "" : f.content).map((d) => h("div", { class: d.type === "+" ? "add" : d.type === "-" ? "del" : "" }, `${d.type} ${d.line}`))))),
-    p.status === "pending" && h("div", { class: "row sticky" }, h("button", { onclick: () => decide("approve") }, "Approve and commit"), h("button", { class: "ghost danger", onclick: () => decide("reject") }, "Reject")));
+    p.status === "pending" && h("div", { class: "row sticky glass" }, h("button", { onclick: () => decide("approve") }, icon("check"), "Approve and commit"),
+      h("button", { class: "ghost danger", onclick: () => decide("reject") }, "Reject")));
 }
 
-// ---------- Router ----------
+// ---------- Navigation and router ----------
+function renderNav(route) {
+  const items = [["#/", "search", "Search"], ["#/saved", "bookmark", "Saved"], isAdmin && ["#/agents", "users", "Agents"], ["#/how", "info", "How it works"], session && ["#/logout", "logout", "Log out"]].filter(Boolean);
+  $("#nav").innerHTML = items.map(([href, ic, text]) => {
+    const current = href === `#${route}` || (href === "#/agents" && route.startsWith("/proposal"));
+    return `<a href="${href}"${current ? ' aria-current="page"' : ""}>${svg(ic)}<span>${text}</span></a>`;
+  }).join("");
+}
+
 function go(hash) { location.hash = hash; }
 async function render() {
-  status("");
   const r = location.hash.replace(/^#/, "") || "/";
-  $("#nav-agents").hidden = !isAdmin;
-  $("#nav-logout").hidden = !session;
-  document.querySelectorAll("nav a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === `#${r}` ? "page" : "false"));
+  if (r === "/logout") { await sb.auth.signOut(); session = null; isAdmin = false; return go("#/"); }
+  renderNav(r);
+  window.scrollTo(0, 0);
+  if ($("#status").className !== "error" || !session) status("");
   try {
     if (r === "/how") return howPage();
     if (!session) return loginPage();
@@ -219,7 +293,6 @@ async function start() {
     if (event === "PASSWORD_RECOVERY") return go("#/new-password");
     if (changed) { await refreshRole(); render(); }
   });
-  $("#nav-logout").addEventListener("click", async (e) => { e.preventDefault(); await sb.auth.signOut(); go("#/"); });
   window.addEventListener("hashchange", render);
   render();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
