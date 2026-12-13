@@ -20,7 +20,7 @@ function h(tag, attrs = {}, ...kids) {
   for (const k of kids.flat()) if (k != null && k !== false && k !== "") el.append(k instanceof Node ? k : String(k));
   return el;
 }
-const LABELS = { none: "No website", needs_redesign: "Needs a redesign", dated: "Dated", good: "Good", unchecked: "Not checked" };
+const LABELS = { none: "No website listed", needs_redesign: "Needs a redesign", dated: "Dated", good: "Good", unchecked: "Not checked" };
 const badge = (label) => h("span", { class: `badge ${label}` }, LABELS[label] || label);
 const safeHref = (u) => { try { const x = new URL(/^https?:/i.test(u) ? u : `https://${u}`); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
 const hero = (title, sub) => h("div", { class: "hero" }, h("h1", {}, title), sub && h("p", {}, sub));
@@ -119,6 +119,11 @@ function renderResults(list) {
   leadMap(mapBox, lastPlace, lastResults, LABELS, pick);
 }
 
+function lookupUrl(l) {
+  const where = l.address || lastPlace?.name?.split(",").slice(0, 2).join(" ") || "";
+  return `https://www.google.com/search?q=${encodeURIComponent(`${l.name} ${where}`.trim())}`;
+}
+
 function leadCard(l, saved = null) {
   const out = h("div", { class: "check" });
   const site = l.website && safeHref(l.website);
@@ -128,7 +133,9 @@ function leadCard(l, saved = null) {
       l.address && fact("pin", l.address),
       l.phone && fact("phone", h("a", { href: `tel:${l.phone.replace(/[^\d+]/g, "")}` }, l.phone)),
       site && fact("globe", h("a", { href: site, target: "_blank", rel: "noopener noreferrer" }, shortHost(l.website))),
-      l.social && safeHref(l.social) && fact("link", h("a", { href: safeHref(l.social), target: "_blank", rel: "noopener noreferrer" }, `Social page · ${shortHost(l.social)}`))),
+      l.social && safeHref(l.social) && fact("link", h("a", { href: safeHref(l.social), target: "_blank", rel: "noopener noreferrer" }, `Social page · ${shortHost(l.social)}`)),
+      // OpenStreetMap often just doesn't list the site: one tap to double-check before calling.
+      !site && fact("search", h("a", { href: lookupUrl(l), target: "_blank", rel: "noopener noreferrer" }, "Double-check: search the web for their site"))),
     h("div", { class: "row actions" },
       site && h("button", { class: "ghost", onclick: async (e) => {
         const b = e.currentTarget; b.disabled = true;

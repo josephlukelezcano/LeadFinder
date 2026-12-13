@@ -128,7 +128,7 @@ type Signals = {
 Otherwise **Dated** if any of:
 
 - one PSI category poor (< 50);
-- two or more categories in "needs improvement" (50-89);
+- two or more categories scoring 50-79 (80-89 is close enough to good to not count);
 - copyright year 3+ years old;
 - HTTP doesn't redirect to HTTPS.
 

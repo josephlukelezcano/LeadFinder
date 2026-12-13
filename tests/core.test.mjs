@@ -60,3 +60,16 @@ test("dentists include healthcare=dentist", () => {
   const q = buildQuery("dentists", 26.9, -80.1, 8000);
   assert.match(q, /nwr\["amenity"="dentist"\]/); assert.match(q, /nwr\["healthcare"="dentist"\]/);
 });
+
+test("80-89 scores are close enough to good: not Dated", async () => {
+  const { scoreSite } = await import("../src/shared/score.js");
+  const base = { loaded: true, https: true, viewport: true, httpRedirectsToHttps: true };
+  assert.equal(scoreSite({ ...base, scores: { performance: 84, accessibility: 89, seo: 92, bestPractices: 100 } }).label, "good");
+  assert.equal(scoreSite({ ...base, scores: { performance: 60, accessibility: 75, seo: 92, bestPractices: 100 } }).label, "dated");
+});
+
+test("more website tags are read, and Wix sites count as websites", async () => {
+  const { normalize } = await import("../src/worker/lib/osm.js");
+  assert.equal(normalize({ type: "node", id: 1, tags: { name: "A", "contact:url": "https://a.com" } }).website, "https://a.com");
+  assert.equal(normalize({ type: "node", id: 2, tags: { name: "B", website: "https://b.wixsite.com/b" } }).website, "https://b.wixsite.com/b");
+});

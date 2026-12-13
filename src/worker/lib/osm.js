@@ -4,7 +4,7 @@ import { gate } from "../security/gate.js";
 import { HttpError } from "../security/auth.js";
 
 const ua = (env) => `LeadFinder/1.0 (+${env.CONTACT})`;
-const SOCIAL = /(^|\.)(facebook\.com|fb\.com|instagram\.com|linktr\.ee|yelp\.com|tiktok\.com|twitter\.com|x\.com|google\.com|business\.site|wixsite\.com)$/i;
+const SOCIAL = /(^|\.)(facebook\.com|fb\.com|instagram\.com|linktr\.ee|yelp\.com|tiktok\.com|twitter\.com|x\.com|google\.com|business\.site)$/i;
 
 export async function geocode(env, q) {
   q = String(q || "").trim().slice(0, 120);
@@ -95,7 +95,7 @@ export function askOverpass(env, query, category, hedgeMs = HEDGE_MS) {
 
 export function normalize(el) {
   const t = el.tags || {};
-  const website = t.website || t["contact:website"] || t.url || "";
+  const website = t.website || t["contact:website"] || t.url || t["contact:url"] || t["website:en"] || t["brand:website"] || "";
   let host = "";
   try { host = website ? new URL(/^https?:\/\//i.test(website) ? website : `https://${website}`).hostname : ""; } catch {}
   const social = host && SOCIAL.test(host);
@@ -119,7 +119,7 @@ export async function search(env, { lat, lon, radius, category, offset }) {
   lat = Number(lat); lon = Number(lon); radius = Math.min(Math.max(Number(radius) || 3000, 500), 10000);
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new HttpError(400, "Bad location");
   const g = gate(env);
-  const key = `osm3:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
+  const key = `osm4:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
   let leads = (await g.get([key]))[key], source = "cache";
   if (!leads) {
     const query = buildQuery(category, lat.toFixed(5), lon.toFixed(5), radius);
