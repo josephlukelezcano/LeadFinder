@@ -44,7 +44,7 @@ function status(msg, kind = "") {
 function searchPage() {
   const q = h("input", { id: "q", placeholder: "City or zip code", autocomplete: "postal-code", value: lastPlace?.q || "", enterkeyhint: "search" });
   const cat = h("select", { id: "cat", "aria-label": "Category" }, Object.entries(CATEGORIES).map(([k, c]) => h("option", { value: k }, c.label)));
-  const rad = h("select", { id: "rad", "aria-label": "Distance" }, [["1500", "1 mile"], ["3000", "2 miles"], ["5000", "3 miles"], ["8000", "5 miles"]].map(([v, t]) => h("option", { value: v, selected: v === "3000" }, t)));
+  const rad = h("select", { id: "rad", "aria-label": "Distance" }, [["1500", "1 mile"], ["3000", "2 miles"], ["5000", "3 miles"], ["8000", "5 miles"], ["16000", "10 miles"], ["32000", "20 miles"]].map(([v, t]) => h("option", { value: v, selected: v === "3000" }, t)));
   if (lastPlace) { cat.value = lastPlace.cat; rad.value = lastPlace.rad; }
   const list = h("div", { id: "results", "aria-live": "polite" });
   const go = h("button", { type: "submit", class: "wide" }, icon("search"), "Find businesses");
@@ -75,7 +75,7 @@ function searchPage() {
   if (lastResults.length) renderResults(list);
 }
 
-const RADIUS_LABEL = { 1500: "1 mile", 3000: "2 miles", 5000: "3 miles", 8000: "5 miles" };
+const RADIUS_LABEL = { 1500: "1 mile", 3000: "2 miles", 5000: "3 miles", 8000: "5 miles", 16000: "10 miles", 32000: "20 miles" };
 const searchUrl = (offset) => `/api/search?lat=${lastPlace.lat}&lon=${lastPlace.lon}&radius=${lastPlace.rad}&category=${lastPlace.cat}&offset=${offset}`;
 
 function renderResults(list) {

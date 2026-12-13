@@ -40,7 +40,7 @@ export function buildQuery(category, lat, lon, radius) {
   if (!c) throw new HttpError(400, "Unknown category");
   const box = bbox(Number(lat), Number(lon), radius);
   const lines = c.filters.map((f) => `  nwr${f}["name"](${box});`).join("\n");
-  return `[out:json][timeout:40];\n(\n${lines}\n);\nout tags center 300;`;
+  return `[out:json][timeout:60];\n(\n${lines}\n);\nout tags center 1000;`;
 }
 
 /** Distance in metres between two points. */
@@ -125,7 +125,7 @@ export function sortLeads(leads) {
 /** Returns one page of 50 leads (best first) plus totals for the whole search. */
 export async function search(env, { lat, lon, radius, category, offset }) {
   offset = Math.min(Math.max(Math.floor(Number(offset) || 0), 0), 1000);
-  lat = Number(lat); lon = Number(lon); radius = Math.min(Math.max(Number(radius) || 3000, 500), 10000);
+  lat = Number(lat); lon = Number(lon); radius = Math.min(Math.max(Number(radius) || 3000, 500), 33000); // up to 20 miles
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new HttpError(400, "Bad location");
   const g = gate(env);
   const key = `osm5:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
