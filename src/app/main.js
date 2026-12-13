@@ -7,7 +7,7 @@ import { leadMap } from "./map.js";
 
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
-const show = (...kids) => view.replaceChildren(...kids.flat().filter((k) => k != null && k !== false && k !== ""));
+const show = (...kids) => { document.body.classList.remove("selecting"); view.replaceChildren(...kids.flat().filter((k) => k != null && k !== false && k !== "")); };
 let sb, session = null, isAdmin = false, lastResults = [], lastMeta = null, lastPlace = null;
 
 /** Build elements without innerHTML, so text from the internet is never run as HTML. */
@@ -95,7 +95,46 @@ function renderResults(list) {
   const more = h("button", { class: "ghost wide" }, "Load 50 more");
   const footer = h("div", { class: "more" }, showing, more);
   const pick = (i) => { cards[i].scrollIntoView({ behavior: "smooth", block: "center" }); cards[i].classList.add("flash"); setTimeout(() => cards[i].classList.remove("flash"), 1200); };
-  const addCards = (leads, start) => leads.forEach((l, k) => { const c = leadCard(l); c.style.animationDelay = `${Math.min(k, 10) * 40}ms`; cards[start + k] = c; cardList.append(c); });
+  // Pick any number of businesses, then save or check them all at once.
+  const chosen = new Map(); // lead id → { lead, card }
+  const count = h("b", {});
+  const saveAll = h("button", { type: "button" }, icon("bookmark"), "Save");
+  const checkAll = h("button", { type: "button", class: "ghost" }, icon("pulse"), "Check");
+  const clear = h("button", { type: "button", class: "ghost icon-only", "aria-label": "Clear selection", title: "Clear selection" }, "✕");
+  const bar = h("div", { class: "select-bar card", role: "region", "aria-label": "Selected businesses", hidden: true }, count, saveAll, checkAll, clear);
+  const refreshBar = () => {
+    bar.hidden = !chosen.size; document.body.classList.toggle("selecting", chosen.size > 0);
+    count.textContent = `${chosen.size} selected`;
+    checkAll.disabled = ![...chosen.values()].some(({ lead }) => lead.website);
+  };
+  const onSelect = (l, on) => { on ? chosen.set(l.id, { lead: l, card: cards.find((c) => c?.lead === l) }) : chosen.delete(l.id); refreshBar(); };
+  const setAll = (on) => cards.forEach((c) => { if (c.pickBox.checked !== on) { c.pickBox.checked = on; c.pickBox.dispatchEvent(new Event("change")); } });
+  const selectAll = h("button", { type: "button", class: "link" }, "Select all");
+  selectAll.addEventListener("click", () => setAll(!cards.every((c) => c.pickBox.checked)));
+  clear.addEventListener("click", () => setAll(false));
+  saveAll.addEventListener("click", async () => {
+    saveAll.disabled = true;
+    const items = [...chosen.values()];
+    const { error } = await sb.from("saved_leads").upsert(items.map(({ lead: l }) => ({ osm_id: l.id, name: l.name, category: l.category, phone: l.phone,
+      address: l.address, website: l.website, lat: l.lat, lon: l.lon, label: l.label, last_check: l.lastCheck || null })), { onConflict: "user_id,osm_id" });
+    saveAll.disabled = false;
+    if (error) return status(error.message, "error");
+    items.forEach(({ card }) => { if (card?.saveBtn) { card.saveBtn.replaceChildren(icon("check"), "Saved"); card.saveBtn.disabled = true; } });
+    status(`Saved ${items.length} lead${items.length === 1 ? "" : "s"}`);
+    setAll(false);
+  });
+  checkAll.addEventListener("click", async () => {
+    const todo = [...chosen.values()].filter(({ lead }) => lead.website);
+    checkAll.disabled = true;
+    let done = 0;
+    for (const { card } of todo) { // one at a time: each check takes a while and counts toward the hourly limit
+      checkAll.replaceChildren(h("span", { class: "spinner" }), `${++done} of ${todo.length}…`);
+      try { await card.check(); } catch (e) { if (/limit|too many/i.test(e.message)) break; }
+    }
+    checkAll.replaceChildren(icon("pulse"), "Check"); refreshBar();
+    status(`Checked ${done} site${done === 1 ? "" : "s"}`);
+  });
+  const addCards = (leads, start) => leads.forEach((l, k) => { const c = leadCard(l, null, onSelect); c.lead = l; c.style.animationDelay = `${Math.min(k, 10) * 40}ms`; cards[start + k] = c; cardList.append(c); });
   const updateFooter = () => { showing.textContent = `Showing ${lastResults.length} of ${lastMeta?.total ?? lastResults.length}`; more.hidden = !lastMeta?.hasMore; };
   more.addEventListener("click", async () => {
     more.disabled = true; more.replaceChildren(h("span", { class: "spinner" }), "Loading…");
@@ -115,7 +154,8 @@ function renderResults(list) {
       h("div", { class: "card stat red" }, h("b", {}, meta.counts.none), h("span", {}, "No website")),
       h("div", { class: "card stat orange" }, h("b", {}, meta.counts.needsWork), h("span", {}, "Needs work")),
       h("div", { class: "card stat blue" }, h("b", {}, meta.total), h("span", {}, "Found"))),
-    mapBox, cardList, footer);
+    mapBox, h("div", { class: "row between list-tools" }, h("span", { class: "muted small" }, "Tick businesses to save or check several at once."), selectAll),
+    cardList, footer, bar);
   leadMap(mapBox, lastPlace, lastResults, LABELS, pick);
 }
 
@@ -124,11 +164,24 @@ function lookupUrl(l) {
   return `https://www.google.com/search?q=${encodeURIComponent(`${l.name} ${where}`.trim())}`;
 }
 
-function leadCard(l, saved = null) {
+function leadCard(l, saved = null, onSelect = null) {
   const out = h("div", { class: "check" });
   const site = l.website && safeHref(l.website);
+  const pickBox = onSelect && h("input", { type: "checkbox", class: "pick", "aria-label": `Select ${l.name}`,
+    onchange: (e) => { card.classList.toggle("selected", e.target.checked); onSelect(l, e.target.checked); } });
+  async function runCheck() {
+    const b = card.querySelector(".check-btn"); b.disabled = true;
+    out.replaceChildren(h("p", { class: "muted" }, h("span", { class: "spinner" }), "Checking the site on a phone… up to a minute."));
+    try {
+      const r = await api("/api/check", { method: "POST", body: JSON.stringify({ url: l.website }) });
+      l.label = r.label; l.lastCheck = r; showCheck(out, r);
+      card.className = `card lead ${r.label}${pickBox?.checked ? " selected" : ""}`; card.querySelector(".badge").replaceWith(badge(r.label));
+      if (saved) await sb.from("saved_leads").update({ label: r.label, last_check: r, updated_at: new Date().toISOString() }).eq("id", saved.id);
+    } catch (err) { out.replaceChildren(h("p", { class: "error" }, err.message)); b.disabled = false; throw err; }
+    b.disabled = false;
+  }
   const card = h("article", { class: `card lead ${l.label}` },
-    h("div", { class: "row between" }, h("div", {}, h("h2", {}, l.name), l.category && h("span", { class: "kind" }, l.category.replace(/_/g, " "))), badge(l.label)),
+    h("div", { class: "row between" }, h("div", { class: "row title" }, pickBox, h("div", {}, h("h2", {}, l.name), l.category && h("span", { class: "kind" }, l.category.replace(/_/g, " ")))), badge(l.label)),
     h("ul", { class: "facts" },
       l.address && fact("pin", l.address),
       l.phone && fact("phone", h("a", { href: `tel:${l.phone.replace(/[^\d+]/g, "")}` }, l.phone)),
@@ -137,22 +190,16 @@ function leadCard(l, saved = null) {
       // OpenStreetMap often just doesn't list the site: one tap to double-check before calling.
       !site && fact("search", h("a", { href: lookupUrl(l), target: "_blank", rel: "noopener noreferrer" }, "Double-check: search the web for their site"))),
     h("div", { class: "row actions" },
-      site && h("button", { class: "ghost", onclick: async (e) => {
-        const b = e.currentTarget; b.disabled = true;
-        out.replaceChildren(h("p", { class: "muted" }, h("span", { class: "spinner" }), "Checking the site on a phone… up to a minute."));
-        try {
-          const r = await api("/api/check", { method: "POST", body: JSON.stringify({ url: l.website }) });
-          l.label = r.label; l.lastCheck = r; showCheck(out, r);
-          card.className = `card lead ${r.label}`; card.querySelector(".badge").replaceWith(badge(r.label));
-          if (saved) await sb.from("saved_leads").update({ label: r.label, last_check: r, updated_at: new Date().toISOString() }).eq("id", saved.id);
-        } catch (err) { out.replaceChildren(h("p", { class: "error" }, err.message)); }
-        b.disabled = false; } }, icon("pulse"), "Check site"),
-      !saved && h("button", { class: "ghost", onclick: (e) => saveLead(l, e.currentTarget) }, icon("bookmark"), "Save"),
+      site && h("button", { class: "ghost check-btn", onclick: () => runCheck().catch(() => {}) }, icon("pulse"), "Check site"),
+      !saved && h("button", { class: "ghost save-btn", onclick: (e) => saveLead(l, e.currentTarget) }, icon("bookmark"), "Save"),
       saved && h("select", { "aria-label": "Status", style: "flex:0 1 160px", onchange: (e) => sb.from("saved_leads").update({ status: e.target.value }).eq("id", saved.id) },
         ["new", "contacted", "interested", "won", "lost"].map((s) => h("option", { value: s, selected: s === saved.status }, s[0].toUpperCase() + s.slice(1)))),
       saved && h("button", { class: "ghost danger", "aria-label": `Remove ${l.name}`, onclick: async () => { await sb.from("saved_leads").delete().eq("id", saved.id); card.remove(); } }, icon("trash"), "Remove")),
     out);
   if (l.lastCheck) showCheck(out, l.lastCheck);
+  card.pickBox = pickBox;
+  card.check = runCheck;
+  card.saveBtn = card.querySelector(".save-btn");
   return card;
 }
 
