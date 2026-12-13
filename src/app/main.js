@@ -51,10 +51,13 @@ function searchPage() {
   async function run(loc) {
     try {
       go.disabled = true;
-      list.replaceChildren(h("div", { class: "skeleton" }), h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
+      const note = h("p", { class: "loading-note", role: "status" }, "Finding the place…");
+      list.replaceChildren(note, h("div", { class: "skeleton" }), h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
+      const slow = setTimeout(() => { note.textContent = "Still searching… the first search of an area can take up to 30 seconds. After that it's instant."; }, 8000);
       const place = loc || await api(`/api/geocode?q=${encodeURIComponent(q.value)}`);
       lastPlace = { ...place, q: q.value, cat: cat.value, rad: rad.value };
-      const { leads, ...meta } = await api(searchUrl(0));
+      note.textContent = "Searching OpenStreetMap for businesses…";
+      const { leads, ...meta } = await api(searchUrl(0)).finally(() => clearTimeout(slow));
       lastResults = leads; lastMeta = meta; renderResults(list);
       status(`${meta.total} businesses found${place.name ? ` near ${place.name.split(",")[0]}` : ""}`);
     } catch (e) { list.replaceChildren(); status(e.message, "error"); }

@@ -29,11 +29,68 @@ export async function geocode(env, q) {
   return out;
 }
 
+/** A box around the circle: Overpass answers a box much faster than "around:". We trim to the circle afterwards. */
+export function bbox(lat, lon, radius) {
+  const dLat = radius / 111320, dLon = radius / (111320 * Math.cos((lat * Math.PI) / 180));
+  return [lat - dLat, lon - dLon, lat + dLat, lon + dLon].map((v) => v.toFixed(5)).join(",");
+}
+
 export function buildQuery(category, lat, lon, radius) {
   const c = CATEGORIES[category];
   if (!c) throw new HttpError(400, "Unknown category");
-  const lines = c.filters.map((f) => `  nwr${f}["name"](around:${radius},${lat},${lon});`).join("\n");
-  return `[out:json][timeout:40];\n(\n${lines}\n);\nout tags center 200;`;
+  const box = bbox(Number(lat), Number(lon), radius);
+  const lines = c.filters.map((f) => `  nwr${f}["name"](${box});`).join("\n");
+  return `[out:json][timeout:40];\n(\n${lines}\n);\nout tags center 300;`;
+}
+
+/** Distance in metres between two points. */
+export function distance(lat1, lon1, lat2, lon2) {
+  const R = 6371000, rad = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * Asks the map servers in turn, but doesn't wait for a slow one: if the first hasn't answered
+ * after HEDGE_MS, the next one is asked too. The first good answer wins; the others are cancelled.
+ */
+export const HEDGE_MS = 6000;
+export function askOverpass(env, query, category, hedgeMs = HEDGE_MS) {
+  const eps = env.OVERPASS_ENDPOINTS.split(",").map((e) => e.trim()).filter(Boolean);
+  const ctrls = [], timers = [];
+  let next = 0, failed = 0, done = false;
+  return new Promise((resolve, reject) => {
+    const finish = (fn, v) => {
+      if (done) return;
+      done = true; timers.forEach(clearTimeout); ctrls.forEach((c) => c.abort()); fn(v);
+    };
+    const start = () => {
+      if (done || next >= eps.length) return;
+      const ep = eps[next++], host = new URL(ep).host, ctrl = new AbortController();
+      ctrls.push(ctrl);
+      if (next < eps.length) timers.push(setTimeout(start, hedgeMs)); // slow? ask the next one too
+      (async () => {
+        const r = await fetch(ep, { method: "POST", body: new URLSearchParams({ data: query }), signal: ctrl.signal,
+          headers: { "User-Agent": ua(env), Referer: env.CONTACT } });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = await r.json();
+        // Overpass can answer 200 with a "remark" when it ran out of time or memory: that is a failure, not "no businesses".
+        if (d.remark && /error|timed out|out of memory/i.test(d.remark)) throw new Error(d.remark);
+        if (!Array.isArray(d.elements)) throw new Error("bad answer");
+        return d;
+      })().then((d) => {
+        console.log(`overpass ${host}: ${d.elements.length} elements for ${category}`);
+        finish(resolve, { data: d, host });
+      }, (e) => {
+        if (done) return;
+        console.log(`overpass ${host}: ${e.message}`);
+        if (++failed >= eps.length) finish(reject, new HttpError(503, "Map data servers are busy. Try again in a minute."));
+        else start(); // failed fast: ask the next one now
+      });
+    };
+    start();
+  });
 }
 
 export function normalize(el) {
@@ -62,26 +119,14 @@ export async function search(env, { lat, lon, radius, category, offset }) {
   lat = Number(lat); lon = Number(lon); radius = Math.min(Math.max(Number(radius) || 3000, 500), 10000);
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new HttpError(400, "Bad location");
   const g = gate(env);
-  const key = `osm2:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
+  const key = `osm3:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
   let leads = (await g.get([key]))[key], source = "cache";
   if (!leads) {
     const query = buildQuery(category, lat.toFixed(5), lon.toFixed(5), radius);
-    let data;
-    for (const ep of env.OVERPASS_ENDPOINTS.split(",")) {
-      const host = new URL(ep.trim()).host;
-      try {
-        const r = await fetch(ep.trim(), { method: "POST", body: new URLSearchParams({ data: query }),
-          headers: { "User-Agent": ua(env), Referer: env.CONTACT } });
-        if (!r.ok) { console.log(`overpass ${host}: HTTP ${r.status}`); continue; }
-        const d = await r.json();
-        // Overpass can answer 200 with a "remark" when it ran out of time or memory: that is a failure, not "no businesses".
-        if (d.remark && /error|timed out|out of memory/i.test(d.remark)) { console.log(`overpass ${host}: ${d.remark}`); continue; }
-        console.log(`overpass ${host}: ${d.elements?.length ?? 0} elements for ${category}`);
-        data = d; source = `${host}, ${d.elements?.length ?? 0} raw`; break;
-      } catch (e) { console.log(`overpass ${host}: ${e.message}`); }
-    }
-    if (!data) throw new HttpError(503, "Map data servers are busy. Try again in a minute.");
-    leads = data.elements.filter((e) => e.tags?.name).map(normalize);
+    const { data, host } = await askOverpass(env, query, category);
+    source = `${host}, ${data.elements.length} raw`;
+    leads = data.elements.filter((e) => e.tags?.name).map(normalize)
+      .filter((l) => l.lat != null && distance(lat, lon, l.lat, l.lon) <= radius); // box → circle
     if (leads.length) await g.put(key, leads, 86400); // don't remember empty answers
   }
   // Add saved Check site results (cached by URL) so sites that need a redesign sort first.

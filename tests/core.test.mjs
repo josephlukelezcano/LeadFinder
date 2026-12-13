@@ -35,8 +35,9 @@ test("SSRF guard", () => {
 
 test("Overpass query and lead normalizing", () => {
   const q = buildQuery("pets", 40.1, -75.2, 3000);
-  assert.match(q, /nwr\["amenity"="veterinary"\]\["name"\]\(around:3000,40.1,-75.2\);/);
-  assert.match(q, /out tags center 200;/);
+  // 3000 m box around 40.1,-75.2
+  assert.match(q, /nwr\["amenity"="veterinary"\]\["name"\]\(40\.0730\d,-75\.235\d+,40\.1269\d,-75\.164\d+\);/);
+  assert.match(q, /out tags center 300;/);
   assert.throws(() => buildQuery("nope", 0, 0, 1000));
   const l = normalize({ type: "way", id: 5, center: { lat: 1, lon: 2 }, tags: { name: "Joe's", website: "https://facebook.com/joes", "addr:housenumber": "12", "addr:street": "Main St", "addr:city": "Town", phone: "+1 555" } });
   assert.deepEqual([l.id, l.website, l.social, l.address, l.lat], ["way/5", "", "https://facebook.com/joes", "12 Main St, Town", 1]);

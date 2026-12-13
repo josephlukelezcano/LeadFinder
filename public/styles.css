@@ -166,6 +166,7 @@ button.wide { width: 100%; margin-top: 14px; min-height: 52px; font-size: 17px; 
 .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--gray-bg); border-top-color: var(--accent); animation: spin .8s linear infinite; display: inline-block; vertical-align: -4px; margin-right: 8px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .skeleton { height: 150px; border-radius: var(--radius); margin-bottom: 14px; background: linear-gradient(100deg, var(--glass) 40%, var(--glass-strong) 50%, var(--glass) 60%) 0 0 / 300% 100%; animation: shimmer 1.2s linear infinite; border: 1px solid var(--line); }
+.loading-note { text-align: center; color: var(--muted, inherit); margin: 4px 0 14px; font-size: .95rem; }
 @keyframes shimmer { to { background-position: -150% 0; } }
 
 /* Empty states */

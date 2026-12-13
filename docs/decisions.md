@@ -15,3 +15,7 @@ Answers to the open questions from the research (`docs/README.md`), plus the gui
 | 9 | Login implementation | Profiles table with a role column (default `user`), one `super_admin` set by hand. Migrations in `supabase/migrations/`, promotion script in `supabase/manual/promote-super-admin.sql`. Owned by `supabase-auth-engineer`. |
 | 10 | Results map and size | At most 50 results per search (best leads first). A Leaflet map with free OpenStreetMap tiles (`tile.openstreetmap.org`), light use with attribution, per the OSM tile usage policy. No paid map API. |
 | 11 | Geocoding scope and empty answers | Nominatim lookups are US only (`countrycodes=us`); a bare 5-digit zip uses `postalcode=`. An Overpass reply with a timeout `remark` counts as a failure (next endpoint, then 503), and empty results are never cached. Dentists and doctors also match `healthcare=*` tags. |
+
+## 12. Faster search: box query, backup server after 6 s
+
+Overpass answers a bounding box much faster than `around:`, so the Worker asks for the box and trims results to the circle itself. If the first map server hasn't answered in 6 seconds, the backup is asked too; the first good answer wins and the other request is cancelled. The app shows what it is doing while it waits.
