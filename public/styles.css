@@ -72,6 +72,18 @@ nav a[aria-current="page"] { background: var(--glass-strong); color: var(--accen
   nav a:hover, nav a[aria-current="page"] { background: transparent; box-shadow: none; color: var(--accent); }
 }
 
+/* Agents link: small pop-and-tilt on the icon when hovered or focused. Text colour only moves to the accent, so contrast holds. */
+nav a[href="#/agents"] svg { transition: transform .25s cubic-bezier(.34,1.56,.64,1); }
+@media (hover: hover) {
+  nav a[href="#/agents"]:hover, nav a[href="#/agents"]:focus-visible { color: var(--accent); }
+  nav a[href="#/agents"]:hover svg, nav a[href="#/agents"]:focus-visible svg { animation: agent-pop .45s ease-out both; }
+}
+@keyframes agent-pop {
+  0% { transform: scale(1) rotate(0); }
+  45% { transform: scale(1.22) rotate(-8deg); }
+  100% { transform: scale(1.1) rotate(0); }
+}
+
 /* Layout */
 main { max-width: 780px; margin: 0 auto; padding: 20px 16px 24px; outline: none; }
 h1 { font-size: 34px; line-height: 1.1; letter-spacing: -.025em; margin: 8px 0 6px; font-weight: 800; }
