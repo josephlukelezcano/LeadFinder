@@ -63,20 +63,22 @@ export async function search(env, { lat, lon, radius, category, offset }) {
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new HttpError(400, "Bad location");
   const g = gate(env);
   const key = `osm2:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
-  let leads = (await g.get([key]))[key];
+  let leads = (await g.get([key]))[key], source = "cache";
   if (!leads) {
     const query = buildQuery(category, lat.toFixed(5), lon.toFixed(5), radius);
     let data;
     for (const ep of env.OVERPASS_ENDPOINTS.split(",")) {
+      const host = new URL(ep.trim()).host;
       try {
         const r = await fetch(ep.trim(), { method: "POST", body: new URLSearchParams({ data: query }),
           headers: { "User-Agent": ua(env), Referer: env.CONTACT } });
-        if (!r.ok) continue;
+        if (!r.ok) { console.log(`overpass ${host}: HTTP ${r.status}`); continue; }
         const d = await r.json();
         // Overpass can answer 200 with a "remark" when it ran out of time or memory: that is a failure, not "no businesses".
-        if (d.remark && /error|timed out|out of memory/i.test(d.remark)) continue;
-        data = d; break;
-      } catch {}
+        if (d.remark && /error|timed out|out of memory/i.test(d.remark)) { console.log(`overpass ${host}: ${d.remark}`); continue; }
+        console.log(`overpass ${host}: ${d.elements?.length ?? 0} elements for ${category}`);
+        data = d; source = `${host}, ${d.elements?.length ?? 0} raw`; break;
+      } catch (e) { console.log(`overpass ${host}: ${e.message}`); }
     }
     if (!data) throw new HttpError(503, "Map data servers are busy. Try again in a minute.");
     leads = data.elements.filter((e) => e.tags?.name).map(normalize);
@@ -88,7 +90,7 @@ export async function search(env, { lat, lon, radius, category, offset }) {
   const all = sortLeads(labelled);
   return {
     leads: all.slice(offset, offset + MAX_RESULTS), // best leads first, 50 at a time
-    total: all.length, offset, hasMore: offset + MAX_RESULTS < all.length,
+    total: all.length, offset, hasMore: offset + MAX_RESULTS < all.length, source, // source: which map server answered (for troubleshooting)
     counts: { none: all.filter((l) => l.label === "none").length, needsWork: all.filter((l) => ["needs_redesign", "dated"].includes(l.label)).length },
   };
 }
