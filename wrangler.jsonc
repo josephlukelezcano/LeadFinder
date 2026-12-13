@@ -17,10 +17,10 @@
   "vars": {
     "SUPABASE_URL": "https://iecnlveopsnifcnxddxn.supabase.co",
     // Supabase dashboard > Project Settings > API Keys > Publishable key (safe for the browser).
-    "SUPABASE_PUBLISHABLE_KEY": "REPLACE_WITH_sb_publishable_KEY",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_4gMRxIprmnY7bDHLfOIxnw_sQL0kr43",
     "OVERPASS_ENDPOINTS": "https://overpass.private.coffee/api/interpreter,https://maps.vk.com/osm/tools/overpass/api/interpreter",
     "NOMINATIM_ENDPOINT": "https://nominatim.openstreetmap.org",
-    "CONTACT": "https://github.com/josephlukelezcano/LeadFinder",
+    "CONTACT": "https://leadfinder.jlezcano.workers.dev",
     "GITHUB_REPO": "josephlukelezcano/LeadFinder",
     "GITHUB_BRANCH": "main"
     // Optional: CLAUDE_MODEL_OPUS / CLAUDE_MODEL_SONNET / CLAUDE_MODEL_HAIKU to pin model IDs.
