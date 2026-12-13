@@ -53,7 +53,9 @@ export function sortLeads(leads) {
   return leads.sort((a, b) => RANK[a.label] - RANK[b.label] || a.name.localeCompare(b.name));
 }
 
-export async function search(env, { lat, lon, radius, category }) {
+/** Returns one page of 50 leads (best first) plus totals for the whole search. */
+export async function search(env, { lat, lon, radius, category, offset }) {
+  offset = Math.min(Math.max(Math.floor(Number(offset) || 0), 0), 1000);
   lat = Number(lat); lon = Number(lon); radius = Math.min(Math.max(Number(radius) || 3000, 500), 10000);
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new HttpError(400, "Bad location");
   const g = gate(env);
@@ -76,5 +78,10 @@ export async function search(env, { lat, lon, radius, category }) {
   // Add saved Check site results (cached by URL) so sites that need a redesign sort first.
   const checks = await g.get(leads.filter((l) => l.website).map((l) => `check:${l.website}`));
   const labelled = leads.map((l) => ({ ...l, label: !l.website ? "none" : checks[`check:${l.website}`]?.label || "unchecked" }));
-  return sortLeads(labelled).slice(0, MAX_RESULTS); // best leads first, at most 50
+  const all = sortLeads(labelled);
+  return {
+    leads: all.slice(offset, offset + MAX_RESULTS), // best leads first, 50 at a time
+    total: all.length, offset, hasMore: offset + MAX_RESULTS < all.length,
+    counts: { none: all.filter((l) => l.label === "none").length, needsWork: all.filter((l) => ["needs_redesign", "dated"].includes(l.label)).length },
+  };
 }

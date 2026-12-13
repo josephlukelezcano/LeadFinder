@@ -11,7 +11,7 @@ export async function geocodeRoute(req, env, user, url) {
 export async function searchRoute(req, env, user, url) {
   await rateLimit(env, `search:${user.id}`, 60, 3600);
   const p = Object.fromEntries(url.searchParams);
-  return { leads: await search(env, p) };
+  return search(env, p);
 }
 
 export async function checkRoute(req, env, user) {

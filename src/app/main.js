@@ -8,7 +8,7 @@ import { leadMap } from "./map.js";
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
 const show = (...kids) => view.replaceChildren(...kids.flat().filter((k) => k != null && k !== false && k !== ""));
-let sb, session = null, isAdmin = false, lastResults = [], lastPlace = null;
+let sb, session = null, isAdmin = false, lastResults = [], lastMeta = null, lastPlace = null;
 
 /** Build elements without innerHTML, so text from the internet is never run as HTML. */
 function h(tag, attrs = {}, ...kids) {
@@ -54,9 +54,9 @@ function searchPage() {
       list.replaceChildren(h("div", { class: "skeleton" }), h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
       const place = loc || await api(`/api/geocode?q=${encodeURIComponent(q.value)}`);
       lastPlace = { ...place, q: q.value, cat: cat.value, rad: rad.value };
-      const { leads } = await api(`/api/search?lat=${place.lat}&lon=${place.lon}&radius=${rad.value}&category=${cat.value}`);
-      lastResults = leads; renderResults(list);
-      status(`${leads.length} businesses found${place.name ? ` near ${place.name.split(",")[0]}` : ""}`);
+      const { leads, ...meta } = await api(searchUrl(0));
+      lastResults = leads; lastMeta = meta; renderResults(list);
+      status(`${meta.total} businesses found${place.name ? ` near ${place.name.split(",")[0]}` : ""}`);
     } catch (e) { list.replaceChildren(); status(e.message, "error"); }
     go.disabled = false;
   }
@@ -72,19 +72,42 @@ function searchPage() {
   if (lastResults.length) renderResults(list);
 }
 
+const searchUrl = (offset) => `/api/search?lat=${lastPlace.lat}&lon=${lastPlace.lon}&radius=${lastPlace.rad}&category=${lastPlace.cat}&offset=${offset}`;
+
 function renderResults(list) {
   if (!lastResults.length) return list.replaceChildren(empty("search", "No businesses found", "Try a bigger distance or another category."));
   const n = (f) => lastResults.filter(f).length;
+  const meta = { total: lastResults.length, hasMore: false, ...lastMeta,
+    counts: lastMeta?.counts || { none: n((l) => l.label === "none"), needsWork: n((l) => ["needs_redesign", "dated"].includes(l.label)) } };
   const mapBox = h("div", { class: "card map", role: "region", "aria-label": "Map of results" });
-  const cards = lastResults.map((l, i) => { const c = leadCard(l); c.style.animationDelay = `${Math.min(i, 10) * 40}ms`; return c; });
+  const cards = [];
+  const cardList = h("div", {});
+  const showing = h("p", { class: "muted small center" });
+  const more = h("button", { class: "ghost wide" }, "Load 50 more");
+  const footer = h("div", { class: "more" }, showing, more);
+  const pick = (i) => { cards[i].scrollIntoView({ behavior: "smooth", block: "center" }); cards[i].classList.add("flash"); setTimeout(() => cards[i].classList.remove("flash"), 1200); };
+  const addCards = (leads, start) => leads.forEach((l, k) => { const c = leadCard(l); c.style.animationDelay = `${Math.min(k, 10) * 40}ms`; cards[start + k] = c; cardList.append(c); });
+  const updateFooter = () => { showing.textContent = `Showing ${lastResults.length} of ${lastMeta?.total ?? lastResults.length}`; more.hidden = !lastMeta?.hasMore; };
+  more.addEventListener("click", async () => {
+    more.disabled = true; more.replaceChildren(h("span", { class: "spinner" }), "Loading…");
+    try {
+      const { leads, ...m } = await api(searchUrl(lastResults.length));
+      const start = lastResults.length;
+      lastResults = lastResults.concat(leads); lastMeta = m;
+      addCards(leads, start);
+      leadMap(mapBox, lastPlace, lastResults, LABELS, pick);
+    } catch (e) { status(e.message, "error"); }
+    more.disabled = false; more.replaceChildren("Load 50 more"); updateFooter();
+  });
+  addCards(lastResults, 0);
+  updateFooter();
   list.replaceChildren(
     h("div", { class: "summary" },
-      h("div", { class: "card stat red" }, h("b", {}, n((l) => l.label === "none")), h("span", {}, "No website")),
-      h("div", { class: "card stat orange" }, h("b", {}, n((l) => ["needs_redesign", "dated"].includes(l.label))), h("span", {}, "Needs work")),
-      h("div", { class: "card stat blue" }, h("b", {}, lastResults.length), h("span", {}, lastResults.length >= 50 ? "Top 50" : "Total"))),
-    mapBox,
-    ...cards);
-  leadMap(mapBox, lastPlace, lastResults, LABELS, (i) => { cards[i].scrollIntoView({ behavior: "smooth", block: "center" }); cards[i].classList.add("flash"); setTimeout(() => cards[i].classList.remove("flash"), 1200); });
+      h("div", { class: "card stat red" }, h("b", {}, meta.counts.none), h("span", {}, "No website")),
+      h("div", { class: "card stat orange" }, h("b", {}, meta.counts.needsWork), h("span", {}, "Needs work")),
+      h("div", { class: "card stat blue" }, h("b", {}, meta.total), h("span", {}, "Found"))),
+    mapBox, cardList, footer);
+  leadMap(mapBox, lastPlace, lastResults, LABELS, pick);
 }
 
 function leadCard(l, saved = null) {

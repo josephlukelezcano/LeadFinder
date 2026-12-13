@@ -244,3 +244,4 @@ button.map-go { min-height: 34px; padding: 0 12px; margin-top: 8px; font-size: 1
 .lead.flash { box-shadow: 0 0 0 3px var(--accent), var(--shadow); }
 .leaflet-control-attribution { font-size: 10px; background: var(--glass-strong) !important; color: var(--muted); }
 .leaflet-bar a { background: var(--glass-strong); color: var(--text); border-color: var(--edge); }
+.more { margin: 6px 0 10px; } .more .wide { margin-top: 6px; } .center { text-align: center; }
