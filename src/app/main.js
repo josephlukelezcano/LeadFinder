@@ -57,14 +57,14 @@ function searchPage() {
   if (lastPlace) rad.value = lastPlace.rad;
   const list = h("div", { id: "results", "aria-live": "polite" });
   const go = h("button", { type: "submit", class: "wide" }, icon("search"), "Find businesses");
-  async function run(loc) {
+  async function run() {
     if (!picked.size) return status("Pick at least one type of business under What.", "error");
     try {
       go.disabled = true;
       const note = h("p", { class: "loading-note", role: "status" }, "Finding the place…");
       list.replaceChildren(note, h("div", { class: "skeleton" }), h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
       const slow = setTimeout(() => { note.textContent = "Still searching… the first search of an area can take up to 30 seconds. After that it's instant."; }, 8000);
-      const place = loc || await api(`/api/geocode?q=${encodeURIComponent(q.value)}`);
+      const place = await api(`/api/geocode?q=${encodeURIComponent(q.value)}`);
       lastPlace = { ...place, q: q.value, cat: [...picked].join(","), rad: rad.value };
       note.textContent = "Searching OpenStreetMap for businesses…";
       const { leads, ...meta } = await api(searchUrl(0)).finally(() => clearTimeout(slow));
@@ -73,12 +73,22 @@ function searchPage() {
     } catch (e) { list.replaceChildren(); status(e.message, "error"); }
     go.disabled = false;
   }
-  const locate = () => navigator.geolocation.getCurrentPosition((p) => { q.value = ""; run({ lat: p.coords.latitude, lon: p.coords.longitude }); },
-    () => status("Location is off. Type a city or zip instead.", "error"));
+  // Near me only fills in your zip code. The search button does the searching.
+  const near = h("button", { type: "button", class: "ghost" }, icon("locate"), "Near me");
+  const locate = () => {
+    near.disabled = true; near.replaceChildren(h("span", { class: "spinner" }), "Locating…");
+    const reset = () => { near.disabled = false; near.replaceChildren(icon("locate"), "Near me"); };
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      try { q.value = (await api(`/api/reverse?lat=${p.coords.latitude}&lon=${p.coords.longitude}`)).q; q.focus(); }
+      catch (e) { status(e.message, "error"); }
+      reset();
+    }, () => { status("Location is off. Type a city or zip instead.", "error"); reset(); }, { timeout: 15000, maximumAge: 600000 });
+  };
+  near.addEventListener("click", locate);
   const form = h("form", { class: "card search", onsubmit: (e) => { e.preventDefault(); run(); } },
     h("label", { for: "q" }, "Where"),
     h("div", { class: "row" }, h("div", { class: "field-icon" }, icon("pin"), q),
-      h("button", { type: "button", class: "ghost", onclick: locate }, icon("locate"), "Near me")),
+      near),
     h("label", { id: "what" }, "What ", h("span", { class: "muted small" }, "· pick one or more")), chips,
     h("label", { for: "rad" }, "How far"), rad, go);
   show(hero("Find your next client", "Local businesses with no website or a tired one, best leads first."), form, list);

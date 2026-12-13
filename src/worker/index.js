@@ -1,6 +1,6 @@
 // Lead Finder Worker: /api routes here; everything else is the static app in dist/.
 import { HttpError, requireSuperAdmin, requireUser } from "./security/auth.js";
-import { checkRoute, geocodeRoute, searchRoute } from "./routes/leads.js";
+import { checkRoute, geocodeRoute, reverseRoute, searchRoute } from "./routes/leads.js";
 import { chat, decide, getProposal, listAgents, listProposals } from "./routes/agents.js";
 export { Gate } from "./security/gate-do.js";
 
@@ -14,6 +14,7 @@ async function route(req, env, url) {
   if (m === "POST" && req.headers.get("Origin") && req.headers.get("Origin") !== url.origin) throw new HttpError(403, "Bad origin");
 
   if (m === "GET" && p === "/api/geocode") return geocodeRoute(req, env, await requireUser(req, env), url);
+  if (m === "GET" && p === "/api/reverse") return reverseRoute(req, env, await requireUser(req, env), url);
   if (m === "GET" && p === "/api/search") return searchRoute(req, env, await requireUser(req, env), url);
   if (m === "POST" && p === "/api/check") return checkRoute(req, env, await requireUser(req, env));
 

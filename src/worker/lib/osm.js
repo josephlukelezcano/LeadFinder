@@ -30,6 +30,30 @@ export async function geocode(env, q) {
 }
 
 /** A box around the circle: Overpass answers a box much faster than "around:". We trim to the circle afterwards. */
+/** Near me: turns the phone's location into a zip code (or a town name if there is none). */
+export async function reverse(env, lat, lon) {
+  lat = Number(lat); lon = Number(lon);
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || (lat === 0 && lon === 0)) throw new HttpError(400, "Bad location");
+  const key = `rev:${lat.toFixed(3)}:${lon.toFixed(3)}`;
+  const g = gate(env);
+  const hit = (await g.get([key]))[key];
+  if (hit) return hit;
+  const waitMs = await g.wait("nominatim", 1100); // shares the 1-request-per-second slot with geocode
+  if (waitMs > 10_000) throw new HttpError(429, "Busy, try again in a few seconds");
+  if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
+  const r = await fetch(`${env.NOMINATIM_ENDPOINT}/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lon}`,
+    { headers: { "User-Agent": ua(env), Referer: env.CONTACT } });
+  if (!r.ok) throw new HttpError(502, "Couldn't look up your location, type a zip instead");
+  const a = (await r.json()).address || {};
+  const zip = String(a.postcode || "").match(/\d{5}/)?.[0];
+  const town = a.city || a.town || a.village || a.hamlet;
+  const q = zip || (town && a.state ? `${town}, ${a.state}` : town);
+  if (!q || a.country_code !== "us") throw new HttpError(404, "Couldn't find a US zip code for your location, type one instead");
+  const out = { q };
+  await g.put(key, out, 30 * 86400);
+  return out;
+}
+
 export function bbox(lat, lon, radius) {
   const dLat = radius / 111320, dLon = radius / (111320 * Math.cos((lat * Math.PI) / 180));
   return [lat - dLat, lon - dLon, lat + dLat, lon + dLon].map((v) => v.toFixed(5)).join(",");
