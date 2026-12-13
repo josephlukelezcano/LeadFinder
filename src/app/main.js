@@ -72,13 +72,14 @@ function searchPage() {
   if (lastResults.length) renderResults(list);
 }
 
+const RADIUS_LABEL = { 1500: "1 mile", 3000: "2 miles", 5000: "3 miles", 8000: "5 miles" };
 const searchUrl = (offset) => `/api/search?lat=${lastPlace.lat}&lon=${lastPlace.lon}&radius=${lastPlace.rad}&category=${lastPlace.cat}&offset=${offset}`;
 
 function renderResults(list) {
   if (!lastResults.length) {
     const what = CATEGORIES[lastPlace?.cat]?.label.toLowerCase() || "businesses";
     const where = lastPlace?.name ? ` near ${lastPlace.name.split(",").slice(0, 2).join(",")}` : " near you";
-    return list.replaceChildren(empty("search", "No businesses found", `No ${what} on OpenStreetMap within ${(+lastPlace?.rad / 1609).toFixed(0)} miles${where}. Try a bigger distance or another category.`),
+    return list.replaceChildren(empty("search", "No businesses found", `No ${what} on OpenStreetMap within ${RADIUS_LABEL[lastPlace?.rad] || "the chosen distance"}${where}. Try a bigger distance or another category.`),
       h("p", { class: "muted small center" }, `Searched at ${(+lastPlace.lat).toFixed(3)}, ${(+lastPlace.lon).toFixed(3)} · map server: ${lastMeta?.source || "?"}`));
   }
   const n = (f) => lastResults.filter(f).length;
