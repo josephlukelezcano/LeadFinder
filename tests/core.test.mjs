@@ -80,3 +80,12 @@ test("small businesses only: branded chains and repeated names are dropped", asy
     { name: "Smile Co" }, { name: "Smile Co." }, { name: "SMILE CO" }, { name: "Two Shops" }, { name: "Two Shops" }];
   assert.deepEqual(smallOnly(leads).map((l) => l.name), ["Joe's Dental", "Two Shops", "Two Shops"]);
 });
+
+test("several categories in one search", async () => {
+  const { buildQuery, parseCategories } = await import("../src/worker/lib/osm.js");
+  assert.deepEqual(parseCategories("doctors,dentists,doctors"), ["dentists", "doctors"]);
+  const q = buildQuery("dentists,gyms", 26.9, -80.1, 3000);
+  assert.match(q, /"dentist"/); assert.match(q, /fitness_centre/);
+  assert.throws(() => buildQuery("dentists,nope", 0, 0, 1000));
+  assert.throws(() => parseCategories(""));
+});

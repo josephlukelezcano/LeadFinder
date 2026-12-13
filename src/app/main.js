@@ -43,19 +43,29 @@ function status(msg, kind = "") {
 // ---------- Search ----------
 function searchPage() {
   const q = h("input", { id: "q", placeholder: "City or zip code", autocomplete: "postal-code", value: lastPlace?.q || "", enterkeyhint: "search" });
-  const cat = h("select", { id: "cat", "aria-label": "Category" }, Object.entries(CATEGORIES).map(([k, c]) => h("option", { value: k }, c.label)));
+  // "What": tap one or more categories.
+  const picked = new Set((lastPlace?.cat || "restaurants").split(","));
+  const chips = h("div", { class: "chips", role: "group", "aria-labelledby": "what" }, Object.entries(CATEGORIES).map(([k, c]) => {
+    const chip = h("button", { type: "button", class: "chip", "aria-pressed": String(picked.has(k)) }, c.label);
+    chip.addEventListener("click", () => {
+      picked.has(k) ? picked.delete(k) : picked.add(k);
+      chip.setAttribute("aria-pressed", String(picked.has(k)));
+    });
+    return chip;
+  }));
   const rad = h("select", { id: "rad", "aria-label": "Distance" }, [["1500", "1 mile"], ["3000", "2 miles"], ["5000", "3 miles"], ["8000", "5 miles"], ["16000", "10 miles"], ["32000", "20 miles"]].map(([v, t]) => h("option", { value: v, selected: v === "3000" }, t)));
-  if (lastPlace) { cat.value = lastPlace.cat; rad.value = lastPlace.rad; }
+  if (lastPlace) rad.value = lastPlace.rad;
   const list = h("div", { id: "results", "aria-live": "polite" });
   const go = h("button", { type: "submit", class: "wide" }, icon("search"), "Find businesses");
   async function run(loc) {
+    if (!picked.size) return status("Pick at least one type of business under What.", "error");
     try {
       go.disabled = true;
       const note = h("p", { class: "loading-note", role: "status" }, "Finding the place…");
       list.replaceChildren(note, h("div", { class: "skeleton" }), h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
       const slow = setTimeout(() => { note.textContent = "Still searching… the first search of an area can take up to 30 seconds. After that it's instant."; }, 8000);
       const place = loc || await api(`/api/geocode?q=${encodeURIComponent(q.value)}`);
-      lastPlace = { ...place, q: q.value, cat: cat.value, rad: rad.value };
+      lastPlace = { ...place, q: q.value, cat: [...picked].join(","), rad: rad.value };
       note.textContent = "Searching OpenStreetMap for businesses…";
       const { leads, ...meta } = await api(searchUrl(0)).finally(() => clearTimeout(slow));
       lastResults = leads; lastMeta = meta; renderResults(list);
@@ -69,8 +79,8 @@ function searchPage() {
     h("label", { for: "q" }, "Where"),
     h("div", { class: "row" }, h("div", { class: "field-icon" }, icon("pin"), q),
       h("button", { type: "button", class: "ghost", onclick: locate }, icon("locate"), "Near me")),
-    h("label", { for: "cat" }, "What"),
-    h("div", { class: "row" }, cat, rad), go);
+    h("label", { id: "what" }, "What ", h("span", { class: "muted small" }, "· pick one or more")), chips,
+    h("label", { for: "rad" }, "How far"), rad, go);
   show(hero("Find your next client", "Local businesses with no website or a tired one, best leads first."), form, list);
   if (lastResults.length) renderResults(list);
 }
@@ -80,7 +90,7 @@ const searchUrl = (offset) => `/api/search?lat=${lastPlace.lat}&lon=${lastPlace.
 
 function renderResults(list) {
   if (!lastResults.length) {
-    const what = CATEGORIES[lastPlace?.cat]?.label.toLowerCase() || "businesses";
+    const what = (lastPlace?.cat || "").split(",").map((c) => CATEGORIES[c]?.label.toLowerCase()).filter(Boolean).join(" or ") || "businesses";
     const where = lastPlace?.name ? ` near ${lastPlace.name.split(",").slice(0, 2).join(",")}` : " near you";
     return list.replaceChildren(empty("search", "No businesses found", `No ${what} on OpenStreetMap within ${RADIUS_LABEL[lastPlace?.rad] || "the chosen distance"}${where}. Try a bigger distance or another category.`),
       h("p", { class: "muted small center" }, `Searched at ${(+lastPlace.lat).toFixed(3)}, ${(+lastPlace.lon).toFixed(3)} · map server: ${lastMeta?.source || "?"}`));

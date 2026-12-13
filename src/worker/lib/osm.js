@@ -35,11 +35,17 @@ export function bbox(lat, lon, radius) {
   return [lat - dLat, lon - dLon, lat + dLat, lon + dLon].map((v) => v.toFixed(5)).join(",");
 }
 
+/** "dentists,doctors" → ["dentists", "doctors"]: known names only, sorted, no repeats. */
+export function parseCategories(category) {
+  const list = [...new Set(String(category || "").split(",").map((c) => c.trim()).filter(Boolean))].sort();
+  if (!list.length || list.some((c) => !CATEGORIES[c])) throw new HttpError(400, "Unknown category");
+  return list;
+}
+
 export function buildQuery(category, lat, lon, radius) {
-  const c = CATEGORIES[category];
-  if (!c) throw new HttpError(400, "Unknown category");
+  const filters = parseCategories(category).flatMap((c) => CATEGORIES[c].filters);
   const box = bbox(Number(lat), Number(lon), radius);
-  const lines = c.filters.map((f) => `  nwr${f}["name"](${box});`).join("\n");
+  const lines = filters.map((f) => `  nwr${f}["name"](${box});`).join("\n");
   return `[out:json][timeout:60];\n(\n${lines}\n);\nout tags center 1000;`;
 }
 
@@ -128,6 +134,7 @@ export async function search(env, { lat, lon, radius, category, offset }) {
   lat = Number(lat); lon = Number(lon); radius = Math.min(Math.max(Number(radius) || 3000, 500), 33000); // up to 20 miles
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new HttpError(400, "Bad location");
   const g = gate(env);
+  category = parseCategories(category).join(",");
   const key = `osm5:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
   let leads = (await g.get([key]))[key], source = "cache";
   if (!leads) {
