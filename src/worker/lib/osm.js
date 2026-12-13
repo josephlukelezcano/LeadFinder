@@ -9,14 +9,17 @@ const SOCIAL = /(^|\.)(facebook\.com|fb\.com|instagram\.com|linktr\.ee|yelp\.com
 export async function geocode(env, q) {
   q = String(q || "").trim().slice(0, 120);
   if (q.length < 2) throw new HttpError(400, "Enter a city or zip code");
-  const key = `geo:${q.toLowerCase()}`;
+  const key = `geo2:${q.toLowerCase()}`;
   const g = gate(env);
   const hit = (await g.get([key]))[key];
   if (hit) return hit;
   const waitMs = await g.wait("nominatim", 1100); // app-wide: at most 1 request per second
   if (waitMs > 10_000) throw new HttpError(429, "Busy, try again in a few seconds");
   if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
-  const url = `${env.NOMINATIM_ENDPOINT}/search?format=jsonv2&limit=1&q=${encodeURIComponent(q)}`;
+  // US only. A bare 5-digit zip is looked up as a postal code, so it can't match another country's code.
+  const zip = q.match(/^(\d{5})(?:-\d{4})?$/);
+  const url = `${env.NOMINATIM_ENDPOINT}/search?format=jsonv2&limit=1&countrycodes=us&` +
+    (zip ? `postalcode=${zip[1]}` : `q=${encodeURIComponent(q)}`);
   const r = await fetch(url, { headers: { "User-Agent": ua(env), Referer: env.CONTACT } });
   if (!r.ok) throw new HttpError(502, "Place search failed, try again");
   const [first] = await r.json();
@@ -30,7 +33,7 @@ export function buildQuery(category, lat, lon, radius) {
   const c = CATEGORIES[category];
   if (!c) throw new HttpError(400, "Unknown category");
   const lines = c.filters.map((f) => `  nwr${f}["name"](around:${radius},${lat},${lon});`).join("\n");
-  return `[out:json][timeout:25];\n(\n${lines}\n);\nout tags center 200;`;
+  return `[out:json][timeout:40];\n(\n${lines}\n);\nout tags center 200;`;
 }
 
 export function normalize(el) {
@@ -44,7 +47,7 @@ export function normalize(el) {
   return { id: `${el.type}/${el.id}`, name: t.name, phone: t.phone || t["contact:phone"] || "", address,
     website: social ? "" : website, social: social ? website : (t["contact:facebook"] || t["contact:instagram"] || ""),
     lat: el.lat ?? el.center?.lat, lon: el.lon ?? el.center?.lon,
-    category: t.amenity || t.shop || t.craft || t.office || t.leisure || "" };
+    category: t.amenity || t.healthcare || t.shop || t.craft || t.office || t.leisure || "" };
 }
 
 export const MAX_RESULTS = 50;
@@ -59,7 +62,7 @@ export async function search(env, { lat, lon, radius, category, offset }) {
   lat = Number(lat); lon = Number(lon); radius = Math.min(Math.max(Number(radius) || 3000, 500), 10000);
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new HttpError(400, "Bad location");
   const g = gate(env);
-  const key = `osm:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
+  const key = `osm2:${category}:${lat.toFixed(3)}:${lon.toFixed(3)}:${radius}`;
   let leads = (await g.get([key]))[key];
   if (!leads) {
     const query = buildQuery(category, lat.toFixed(5), lon.toFixed(5), radius);
@@ -68,12 +71,16 @@ export async function search(env, { lat, lon, radius, category, offset }) {
       try {
         const r = await fetch(ep.trim(), { method: "POST", body: new URLSearchParams({ data: query }),
           headers: { "User-Agent": ua(env), Referer: env.CONTACT } });
-        if (r.ok) { data = await r.json(); break; }
+        if (!r.ok) continue;
+        const d = await r.json();
+        // Overpass can answer 200 with a "remark" when it ran out of time or memory: that is a failure, not "no businesses".
+        if (d.remark && /error|timed out|out of memory/i.test(d.remark)) continue;
+        data = d; break;
       } catch {}
     }
     if (!data) throw new HttpError(503, "Map data servers are busy. Try again in a minute.");
     leads = data.elements.filter((e) => e.tags?.name).map(normalize);
-    await g.put(key, leads, 86400);
+    if (leads.length) await g.put(key, leads, 86400); // don't remember empty answers
   }
   // Add saved Check site results (cached by URL) so sites that need a redesign sort first.
   const checks = await g.get(leads.filter((l) => l.website).map((l) => `check:${l.website}`));

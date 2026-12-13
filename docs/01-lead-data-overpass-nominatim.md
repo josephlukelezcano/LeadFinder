@@ -92,8 +92,8 @@ Keep this table in one config file so agents can extend it. Tags are standard OS
 | Restaurants & cafes | `["amenity"~"^(restaurant|fast_food|cafe|bar|pub|ice_cream)$"]` |
 | Hair & beauty salons | `["shop"~"^(hairdresser|beauty|cosmetics|massage)$"]` |
 | Auto shops | `["shop"~"^(car_repair|tyres|car_parts|car)$"]` |
-| Dentists | `["amenity"="dentist"]` |
-| Doctors & clinics | `["amenity"~"^(doctors|clinic)$"]` |
+| Dentists | `["amenity"="dentist"]`, `["healthcare"="dentist"]` |
+| Doctors & clinics | `["amenity"~"^(doctors|clinic)$"]`, `["healthcare"~"^(doctor|clinic|physiotherapist|optometrist|chiropractor)$"]` |
 | Vets & pet shops | `["amenity"="veterinary"]`, `["shop"="pet"]` |
 | Gyms & fitness | `["leisure"="fitness_centre"]` |
 | Bakeries & food shops | `["shop"~"^(bakery|butcher|deli|greengrocer|confectionery)$"]` |

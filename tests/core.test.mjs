@@ -54,3 +54,8 @@ test("line diff", () => {
   assert.deepEqual(lineDiff("a\nb\nc", "a\nB\nc").map((d) => d.type + d.line), [" a", "-b", "+B", " c"]);
   assert.deepEqual(lineDiff("", "x").map((d) => d.type), ["+"]);
 });
+
+test("dentists include healthcare=dentist", () => {
+  const q = buildQuery("dentists", 26.9, -80.1, 8000);
+  assert.match(q, /nwr\["amenity"="dentist"\]/); assert.match(q, /nwr\["healthcare"="dentist"\]/);
+});

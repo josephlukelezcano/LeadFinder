@@ -75,7 +75,11 @@ function searchPage() {
 const searchUrl = (offset) => `/api/search?lat=${lastPlace.lat}&lon=${lastPlace.lon}&radius=${lastPlace.rad}&category=${lastPlace.cat}&offset=${offset}`;
 
 function renderResults(list) {
-  if (!lastResults.length) return list.replaceChildren(empty("search", "No businesses found", "Try a bigger distance or another category."));
+  if (!lastResults.length) {
+    const what = CATEGORIES[lastPlace?.cat]?.label.toLowerCase() || "businesses";
+    const where = lastPlace?.name ? ` near ${lastPlace.name.split(",").slice(0, 2).join(",")}` : " near you";
+    return list.replaceChildren(empty("search", "No businesses found", `No ${what} on OpenStreetMap within ${(+lastPlace?.rad / 1609).toFixed(0)} miles${where}. Try a bigger distance or another category.`));
+  }
   const n = (f) => lastResults.filter(f).length;
   const meta = { total: lastResults.length, hasMore: false, ...lastMeta,
     counts: lastMeta?.counts || { none: n((l) => l.label === "none"), needsWork: n((l) => ["needs_redesign", "dated"].includes(l.label)) } };

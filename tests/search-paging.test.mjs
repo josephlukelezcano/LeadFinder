@@ -22,3 +22,10 @@ test("pages of 50, no-website first, one Overpass call", async () => {
   assert.equal(p3.leads.length, 20); assert.equal(p3.hasMore, false);
   assert.equal(calls, 1, "later pages come from the cache");
 });
+
+test("an Overpass timeout is an error, not an empty result, and is not cached", async () => {
+  store.clear();
+  globalThis.fetch = async () => new Response(JSON.stringify({ elements: [], remark: "runtime error: Query timed out in \"query\" at line 3 after 41 seconds." }));
+  await assert.rejects(search(env, { lat: 2, lon: 2, radius: 3000, category: "dentists" }), (e) => e.status === 503);
+  assert.equal(store.size, 0);
+});
