@@ -11,7 +11,28 @@ export function listAgents() {
   return { agents: agents.map(({ name, description, model, personality, skills, knowledge }) => ({ name, description, model, personality, skills, knowledge })) };
 }
 
+/** Turns an unexpected failure into a plain reason (this page is for the super admin only; no secrets in these messages). */
+function explain(e) {
+  const msg = String(e?.message || e).slice(0, 300);
+  if (/^GitHub (401|403)/.test(msg)) return `${msg}: the GITHUB_TOKEN secret can't access the repo. Check it has Contents read and write on this repo.`;
+  if (/^GitHub 404/.test(msg)) return `${msg}: repo or branch not found. Check GITHUB_REPO and GITHUB_BRANCH in wrangler.jsonc.`;
+  if (e?.status === 401) return "Claude API key was rejected. Check the ANTHROPIC_API_KEY secret.";
+  if (e?.status === 402 || /credit balance/i.test(msg)) return "Claude API: no credits left on the Anthropic account.";
+  if (e?.status === 429) return "Claude API is rate limiting this key. Wait a minute and try again.";
+  if (e?.status) return `Claude API error ${e.status}: ${msg}`;
+  return `Agent error: ${msg}`;
+}
+
 export async function chat(req, env, user, name) {
+  try { return await chatTurn(req, env, user, name); }
+  catch (e) {
+    if (e instanceof HttpError) throw e;
+    console.error(e);
+    throw new HttpError(502, explain(e));
+  }
+}
+
+async function chatTurn(req, env, user, name) {
   const agent = agents.find((a) => a.name === name);
   if (!agent) throw new HttpError(404, "No such agent");
   const body = await req.json().catch(() => ({}));
