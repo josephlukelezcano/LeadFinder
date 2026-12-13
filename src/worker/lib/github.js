@@ -21,10 +21,19 @@ export async function readFile(env, path, sha) {
   catch (e) { if (e.status === 404) return null; throw e; }
 }
 
-/** One commit with all files, only if main hasn't moved since `base` (force: false). */
+/**
+ * One commit with all files on top of main (force: false). If main moved since `base`, that's fine only when
+ * none of the proposal's files changed in between; otherwise the agent's version would overwrite newer work.
+ */
 export async function commitFiles(env, { message, files, base }) {
   const head = await headSha(env);
-  if (base && head !== base) { const e = new Error("main has changed since this proposal"); e.status = 422; throw e; }
+  if (base && head !== base) {
+    const cmp = await api(env, `/compare/${base}...${head}`);
+    const changed = new Set((cmp.files || []).map((f) => f.filename));
+    if (cmp.status !== "ahead" || (cmp.files || []).length >= 300 || files.some((f) => changed.has(f.path))) {
+      const e = new Error("main has changed since this proposal"); e.status = 422; throw e;
+    }
+  }
   const commit = await api(env, `/git/commits/${head}`);
   const tree = await api(env, `/git/trees`, { method: "POST", body: JSON.stringify({ base_tree: commit.tree.sha,
     tree: files.map((f) => f.action === "delete"
